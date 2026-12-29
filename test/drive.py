@@ -31,7 +31,10 @@ TMP = pathlib.Path(tempfile.mkdtemp())
 
 
 def run(*command, check=True, **more):
-    return subprocess.run([str(part) for part in command], check=check, capture_output=True, text=True, **more).stdout
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, **more)
+    if check and done.returncode:
+        raise RuntimeError(f"{' '.join(map(str, command))}: {done.returncode}, {done.stderr.strip()}")
+    return done.stdout
 
 
 def simctl(command, *more, **options):
@@ -241,7 +244,7 @@ def stop(film):
 
 
 def launch(*more):
-    simctl("launch", "--terminate-running-process", ID, *more)
+    run("xcrun", "simctl", "launch", "--terminate-running-process", udid, ID, *more)
 
 
 def by_hand():
