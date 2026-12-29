@@ -1,1 +1,1 @@
-First test build.
+The very first build. It only proves that installing works: it opens and shows "No server". The real app comes as an update.

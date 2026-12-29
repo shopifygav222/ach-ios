@@ -24,21 +24,6 @@ jobs:
         with:
           name: ipa
           path: out
-      - name: Release
+      - run: tools/release.sh out/app.ipa
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/source.py add out/app.ipa app/whats-new.txt
-          tools/source.py check out/app.ipa
-          version=$(jq -r '.apps[0].versions[0].version' source.json)
-          gh release create "v$version" out/app.ipa --target "$GITHUB_SHA" --title "$version" --notes-file app/whats-new.txt
-          # The file as a phone gets it must be the one in the list, before any phone sees the list.
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
-            --output out/again.ipa "$(jq -r '.apps[0].versions[0].downloadURL' source.json)"
-          tools/source.py check out/again.ipa
-          git config user.name shopifygav222
-          git config user.email shopifygav222@users.noreply.github.com
-          git add source.json
-          git commit --message "Offer $version to the phone"
-          git pull --rebase
-          git push

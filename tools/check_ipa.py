@@ -30,6 +30,7 @@ KEYS = {
     "CFBundleDevelopmentRegion": "iOS: the language of the texts",
     "CFBundleSupportedPlatforms": "iOS: made for real iPhones, not for the simulator",
     "CFBundleIcons": "iOS and the stores: the icon's files",
+    "CFBundleIcons~ipad": "the same for an iPad, which can run iPhone apps; Apple's icon tool adds it",
     "MinimumOSVersion": "iOS and the stores: refuse an older iPhone",
     "LSRequiresIPhoneOS": "iOS: an iPhone app",
     "UIDeviceFamily": "iOS: iPhone only",
@@ -118,7 +119,7 @@ def program(app):
     data = file.read_bytes()
     magic, _, _, kind, count, size, flags, _ = struct.unpack_from("<8I", data)
     check("a program that iOS can load anywhere", (magic, kind) == (0xFEEDFACF, 2) and flags & 0x200000 != 0)
-    at, first, commands = 32, len(data), []
+    at, first, commands, locked = 32, len(data), [], False
     for _ in range(count):
         command, length = struct.unpack_from("<2I", data, at)
         commands.append(command)
@@ -126,12 +127,14 @@ def program(app):
             for s in range(struct.unpack_from("<I", data, at + 64)[0]):
                 offset = struct.unpack_from("<I", data, at + 72 + 80 * s + 48)[0]
                 first = min(first, offset or first)
+        if command == 0x2C:  # the place where Apple's own store notes its encryption
+            locked = struct.unpack_from("<I", data, at + 16)[0] != 0
         at += length
     if 0x1D in commands:
         print("     carries a signature of the linker's, which the signer replaces")
     else:
         check("room for the signature", first - at >= 16 and not any(data[at:at + 16]), f"{first - at} bytes")
-    check("not encrypted", 0x2C not in commands)
+    check("not encrypted", not locked)
 
 
 def pictures(app, info):
@@ -141,8 +144,9 @@ def pictures(app, info):
     check("the icon file that SideStore looks for", files != [], " ".join(files))
     _, out = run("xcrun", "assetutil", "--info", app / "Assets.car")
     assets = json.loads(out)
-    icons = sorted({a.get("PixelWidth") for a in assets if a.get("Name") == icon["CFBundleIconName"] and a.get("PixelWidth")})
-    check("the icon in the catalog", icons != [], f"{icons} pixels")
+    icons = [a for a in assets if a.get("Name") == icon["CFBundleIconName"]]
+    check("the icon in the catalog", icons != [], "; ".join(
+        " ".join(f"{k}={a[k]}" for k in ("AssetType", "Idiom", "Scale", "PixelWidth", "Sizes") if k in a) for a in icons))
     name = info["UILaunchScreen"]["UIColorName"]
     colors = [a.get("Color components") for a in assets if a.get("Name") == name and a.get("AssetType") == "Color"]
     ok = bool(colors) and [round(c * 255) for c in colors[0][:3]] == [0x14, 0x14, 0x13]
