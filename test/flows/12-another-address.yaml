@@ -30,7 +30,6 @@ appId: io.github.shopifygav222.shell
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }
 # The same when the app is not running.
 - stopApp
-- pressKey: Home
 - swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
 - tapOn: "Change server address"
 - extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }

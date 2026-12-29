@@ -40,7 +40,7 @@ jobs:
         run: |
           test/maestro.sh "$RUNNER_TEMP"
           export JAVA_HOME=$JAVA_HOME_21_X64
-          for flow in test/flows/[0-9]*.yaml; do "$RUNNER_TEMP/maestro/bin/maestro" check-syntax "$flow"; done
+          for flow in test/flows/[0-9]*.yaml test/flows/parts/*.yaml; do "$RUNNER_TEMP/maestro/bin/maestro" check-syntax "$flow"; done
       - name: Rust
         run: |
           rustup toolchain install $RUST --profile minimal --component clippy,rustfmt --target aarch64-apple-ios,aarch64-apple-ios-sim
@@ -120,7 +120,7 @@ jobs:
           - { name: small, phone: iPhone SE (3rd generation), ios: "15.5", on: macos-26, xcode: Xcode_26.3 }
     name: ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

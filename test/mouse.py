@@ -1,0 +1,80 @@
+"""The Mac's mouse as a finger on the simulated phone's window: for a swipe that comes from beyond the
+edge of the screen, as a real one does. Maestro's finger begins on the screen, and no app takes that for
+a swipe back.
+
+Works on iOS 15.5. On iOS 26.2 such a swipe does not arrive, or without the phone's mark "from the edge",
+and Safari does not go back either. Xcode 27 has no such window.
+"""
+import ctypes
+import os
+import pathlib
+import subprocess
+import time
+
+MOVED, DOWN, DRAGGED, UP = 5, 1, 6, 2
+
+
+class Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+def ask(what):
+    question = f'tell application "System Events" to tell process "Simulator" to {what}'
+    done = subprocess.run(["osascript", "-e", question], capture_output=True, text=True, timeout=90)
+    if done.returncode:
+        raise RuntimeError(done.stderr.strip())
+    return done.stdout.strip()
+
+
+def numbers(what):
+    return [int(number) for number in ask(what).split(", ")]
+
+
+class Mouse:
+    def __init__(self, udid):
+        # With the phone's frame around it: without it, the screen's edge is the window's, and moves that.
+        subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ShowChrome", "-bool", "true"], check=True)
+        # Or the phone takes this Mac's keyboard for its own and shows none.
+        subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"], check=True)
+        app = pathlib.Path(os.environ["DEVELOPER_DIR"]) / "Applications/Simulator.app"
+        subprocess.run(["open", "-a", app, "--args", "-CurrentDeviceUDID", udid], check=True)
+        for _ in range(60):
+            time.sleep(2)
+            try:
+                numbers("get size of window 1")
+                break
+            except (RuntimeError, ValueError):
+                pass
+        time.sleep(8)
+        self.mac = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        self.mac.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        self.mac.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+        self.mac.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
+        self.mac.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        self.find_screen()
+
+    def find_screen(self):
+        ask("set frontmost to true")
+        # To the right, clear of the questions that this Mac asks nobody.
+        ask(f"set position of window 1 to {{{1014 - numbers('get size of window 1')[0]}, 30}}")
+        time.sleep(1)
+        self.screen = numbers('get {position, size} of (first UI element of window 1 whose subrole is "iOSContentGroup")')
+        print("   the phone's screen on this Mac's:", self.screen, flush=True)
+
+    def event(self, kind, x, y):
+        left, top, width, height = self.screen
+        event = self.mac.CGEventCreateMouseEvent(None, kind, Point(left + width * x, top + height * y), 0)
+        if kind != MOVED:
+            self.mac.CGEventSetIntegerValueField(event, 1, 1)  # one click
+        self.mac.CGEventPost(0, event)
+
+    def swipe_from_the_left(self):
+        self.find_screen()  # the phone may have been turned since
+        start, end, y, steps = -0.01, 0.8, 0.7, 24
+        self.event(MOVED, start, y)
+        time.sleep(0.2)
+        self.event(DOWN, start, y)
+        for step in range(1, steps + 1):
+            time.sleep(1 / 60)
+            self.event(DRAGGED, start + (end - start) * step / steps, y)
+        self.event(UP, end, y)

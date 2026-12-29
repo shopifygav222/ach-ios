@@ -147,6 +147,9 @@ QUESTIONS = """<h1>Questions</h1>
 <button onclick="report('confirm', { answer: confirm('Delete it?') })">Ask me</button>
 <button onclick="report('prompt', { answer: prompt('What is its name?', 'Old name') })">Let me type</button>"""
 
+BACK = """<button onclick="history.back()" style="position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:20px;
+  width:auto;margin:0;padding:6px 14px">Way back</button>"""
+
 PAGES = {"/": HOME, "/long": LONG, "/fixed": FIXED, "/video": VIDEO, "/upload": UPLOAD, "/save": SAVE,
          "/form": FORM, "/pictures": PICTURES,
          "/questions": QUESTIONS, "/slow": "<h1>Slow page</h1>"}
@@ -212,13 +215,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path in PAGES:
             if self.path == "/slow":
                 time.sleep(6)
-            return self.answer(200, page(PAGES[self.path]))
+            return self.answer(200, page(PAGES[self.path] + (BACK if self.path != "/" else "")))
         if self.path == "/picture.png":
             return self.answer(200, owner.picture, "image/png")
         if self.path == "/film.mp4":
             return self.part_of(owner.film, "video/mp4")
         if self.path == "/big.bin":
-            return self.slowly(24)
+            return self.slowly(60)
         self.answer(404, b'{"error":"not here"}', "application/json")
 
     def do_POST(self):

@@ -24,6 +24,7 @@ import urllib.parse
 import zipfile
 import zlib
 
+import mouse
 import server
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -237,7 +238,7 @@ def change_certificate(to):
 
 
 STEPS = {
-    "fresh": fresh,
+    "fresh": fresh, "swipe_back": lambda: finger.swipe_from_the_left(),
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
@@ -299,15 +300,10 @@ def panicked():
     return note.read_text() if note.exists() else ""
 
 
-def maestro(flows, wait, **more):
-    return subprocess.Popen(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(flows)],
-                            env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": str(wait * 1000)} | more)
-
-
 def finger_for_ios_15():
-    """Maestro's part on the phone hangs on iOS 15 before it has begun. It is started with a library
-    that iOS 15 does not have, and Apple's own part of it had a fault there until Xcode 26.5. So:
-    without that library, and if that is not enough with a newer Xcode. Says which one, or None."""
+    """Maestro's part on the phone hangs on iOS 15 before it has begun: Apple's own part of it had a
+    fault there until Xcode 26.5, and it is started with a library that iOS 15 does not have. So: with
+    a newer Xcode, and without that library."""
     name = "driver-iPhoneSimulator/maestro-driver-ios-config.xctestrun"
     folder = pathlib.Path(shutil.which("maestro")).resolve().parent.parent / "lib"
     [jar] = [jar for jar in folder.glob("*.jar") if name in zipfile.ZipFile(jar).namelist()]
@@ -320,26 +316,7 @@ def finger_for_ios_15():
     (TMP / name).parent.mkdir()
     (TMP / name).write_bytes(plistlib.dumps(settings))
     run("zip", jar, name, cwd=TMP)
-
-    (TMP / "hello.yaml").write_text(f"appId: {ID}\n---\n- assertVisible: 'Where is your server.*'\n")
-    for xcode in "Xcode_26.3", "Xcode_26.6":
-        began = time.time()
-        way = {"DEVELOPER_DIR": f"/Applications/{xcode}.app/Contents/Developer"}
-        trying = maestro(TMP / "hello.yaml", 150, **way)
-        try:
-            trying.wait(100)
-        except subprocess.TimeoutExpired:
-            for one in programs("CoreSimulator", "maestro-driver-iosUITests-Runner.app/"):
-                print(run("sample", one, 1, check=False)[:5000], flush=True)
-            trying.wait()
-        print(f"   Maestro on iOS 15 with {xcode}: {trying.returncode}, {time.time() - began:.0f} s", flush=True)
-        if trying.returncode == 0:
-            return way
-        for note in sorted((pathlib.Path.home() / "Library/Logs/DiagnosticReports").glob("maestro*"))[-1:]:
-            print(note.read_text()[:4000])
-        said = simctl("spawn", "log", "show", "--last", "4m", "--style", "compact", "--predicate",
-                      'process CONTAINS "maestro-driver" OR eventMessage CONTAINS "maestro-driver"', check=False)
-        print("\n".join(line[:400] for line in said.splitlines()[-60:]), flush=True)
+    return {"DEVELOPER_DIR": "/Applications/Xcode_26.6.app/Contents/Developer"}
 
 
 def moments():
@@ -430,11 +407,17 @@ late.go.clear()
 udid = run("xcrun", "simctl", "create", "check", PHONE, "com.apple.CoreSimulator.SimRuntime.iOS-" + IOS.replace(".", "-")).strip()
 try:
     print(f"starting a simulated {PHONE} with iOS {IOS}", flush=True)
+    # Nothing new for the phone to fetch from Apple: its new list of known certificates, once fetched,
+    # held up every page for four minutes.
+    run("sudo", "sh", "-c", "printf '127.0.0.1 gdmf.apple.com\\n127.0.0.1 mesu.apple.com\\n' >> /etc/hosts")
     simctl("boot")
     simctl("bootstatus", "-b")
     simctl("keychain", "add-root-cert", authority)
     # Or the first keyboard explains itself instead of being one.
     simctl("spawn", "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true")
+    # A simulated phone never comes to an end of looking for text in a picture, and shows a held picture's
+    # menu only after that. In Safari too.
+    simctl("spawn", "defaults", "write", "-g", "AppleLiveTextEnabled", "-bool", "false")
     film = recording("film.mp4")
     simctl("install", APP)
     launch()
@@ -462,9 +445,12 @@ try:
     flows = shutil.copytree(HERE / "flows", TMP / "flows")
     last = flows / "12-another-address.yaml"
     last.write_text(last.read_text().replace("61%,25%", ICON))
-    way = finger_for_ios_15() if IOS == "15.5" else {}
+    way, edge = {}, "no"
+    if IOS == "15.5":
+        way, edge, finger = finger_for_ios_15(), "yes", mouse.Mouse(udid)
     film = recording("flows.mp4")
-    good = way is not None and maestro(flows, 600, **way).wait() == 0
+    good = subprocess.run(["maestro", "--device", udid, "test", "-e", f"EDGE={edge}", "--debug-output", str(OUT / "maestro"), str(flows)],
+                          env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": "600000"} | way).returncode == 0
     stop(film)
     assert not panicked(), panicked()
     by_hand()

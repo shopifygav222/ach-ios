@@ -9,5 +9,4 @@ appId: io.github.shopifygav222.shell
 - launchApp: { stopApp: false }
 - extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/11-same-page" } }
-- swipe: { start: "0%,40%", end: "85%,40%", duration: 300 }
-- extendedWaitUntil: { visible: "Home", timeout: 60000 }
+- runFlow: parts/back.yaml

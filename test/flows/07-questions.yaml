@@ -20,5 +20,4 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "picture/07-typing" } }
 - tapOn: "OK"
 - runScript: { file: do.js, env: { DO: "prompt" } }
-- swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
-- extendedWaitUntil: { visible: "Home", timeout: 60000 }
+- runFlow: parts/back.yaml

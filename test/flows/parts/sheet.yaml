@@ -1,0 +1,6 @@
+# iOS offers a file: its sheet has WHAT in it, on a small screen further down.
+appId: io.github.shopifygav222.shell
+---
+- extendedWaitUntil: { visible: "${WHAT}", timeout: 20000, optional: true }
+- runFlow: { when: { notVisible: "${WHAT}" }, commands: [ swipe: { start: "50%,85%", end: "50%,45%" } ] }
+- extendedWaitUntil: { visible: "${WHAT}", timeout: 60000 }

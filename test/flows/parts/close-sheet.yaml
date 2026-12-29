@@ -1,0 +1,6 @@
+# Away with the sheet: with its cross, or else with a pull down.
+appId: io.github.shopifygav222.shell
+---
+- tapOn: { text: "Close", optional: true }
+- runFlow: { when: { visible: "Save Image|Save to Files" }, commands: [ swipe: { start: "50%,55%", end: "50%,98%", duration: 50 } ] }
+- extendedWaitUntil: { notVisible: "Save Image|Save to Files", timeout: 30000 }
