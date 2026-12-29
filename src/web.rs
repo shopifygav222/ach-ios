@@ -3,6 +3,7 @@
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashSet,
+    ptr::{self, NonNull},
     time::{Duration, Instant},
 };
 
@@ -15,16 +16,17 @@ use objc2::{
 };
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{
-    NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString,
-    NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
+    NSArray, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol,
+    NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
     NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed, NSURLRequest, ns_string,
 };
 use objc2_ui_kit::{
-    NSTextAlignment, UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIApplication,
-    UIApplicationState, UIButton, UIColor, UIFontTextStyleTitle1, UIImage, UIImageSymbolConfiguration,
-    UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UINotificationFeedbackGenerator,
-    UINotificationFeedbackType, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior,
-    UIView, UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
+    NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIApplication,
+    UIApplicationState, UIButton, UIColor, UIContextMenuConfiguration, UIFontTextStyleTitle1, UIImage,
+    UIImageSymbolConfiguration, UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UIMenu,
+    UIMenuElement, UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
+    UIScrollViewContentInsetAdjustmentBehavior, UIView, UIViewAnimationOptions, UIViewAutoresizing,
+    UIViewContentMode, UIViewController,
 };
 use objc2_web_kit::{
     WKBackForwardList, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -294,16 +296,50 @@ define_class!(
         ) {
             let done = done.copy();
             let give = move |typed: Option<Retained<NSString>>| {
-                done.call((typed.as_ref().map_or(std::ptr::null(), Retained::as_ptr).cast_mut(),));
+                done.call((typed.as_ref().map_or(ptr::null(), Retained::as_ptr).cast_mut(),));
             };
             dialog::prompt(self, text, start, Answer::new(None, give), self.mtm());
         }
 
-        /// Asked when a link is pressed and held. No menu: links are buttons here. Pictures are not
-        /// asked about; for them iOS offers to save or share, as everywhere.
+        /// Asked when a link is pressed and held that has a picture under the finger; for others page.js
+        /// says no. Left to WebKit, it would get Safari's preview of where the link leads, and "Open
+        /// Link". It gets the three things that a picture without a link gets. WebKit does them.
         #[unsafe(method(webView:contextMenuConfigurationForElement:completionHandler:))]
-        fn link_menu(&self, _web: &WebView, _element: &AnyObject, done: &DynBlock<dyn Fn(*mut AnyObject)>) {
-            done.call((std::ptr::null_mut(),));
+        fn picture_menu(
+            &self,
+            _web: &WebView,
+            _element: &AnyObject,
+            done: &DynBlock<dyn Fn(*mut UIContextMenuConfiguration)>,
+        ) {
+            let mtm = self.mtm();
+            let menu = RcBlock::new(move |offered: NonNull<NSArray<UIMenuElement>>| {
+                let offered = unsafe { offered.as_ref() }.to_vec();
+                let named = |name: &&NSString| {
+                    let is = |it: &UIMenuElement| {
+                        it.downcast_ref::<UIAction>().is_some_and(|action| &*action.identifier() == *name)
+                    };
+                    offered.iter().find(|it| is(it)).cloned()
+                };
+                let ours = [
+                    ns_string!("WKElementActionTypeShare"),
+                    ns_string!("WKElementActionTypeSaveImage"),
+                    ns_string!("WKElementActionTypeCopy"),
+                ];
+                let parts: Vec<_> = ours.iter().filter_map(named).collect();
+                Retained::autorelease_ptr(UIMenu::menuWithChildren(
+                    &NSArray::from_retained_slice(&parts),
+                    mtm,
+                ))
+            });
+            let menu = unsafe {
+                UIContextMenuConfiguration::configurationWithIdentifier_previewProvider_actionProvider(
+                    None,
+                    ptr::null_mut(),
+                    RcBlock::as_ptr(&menu),
+                    mtm,
+                )
+            };
+            done.call((Retained::as_ptr(&menu).cast_mut(),));
         }
     }
 

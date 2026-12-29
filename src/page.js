@@ -8,11 +8,14 @@ Navigator.prototype.vibrate = (pattern) => {
 };
 
 addEventListener('DOMContentLoaded', () => {
-  // Put before the page's own style, which therefore wins.
+  // Put before the page's own style, which therefore wins. Links and buttons are no text to select, and
+  // a held link does nothing. A picture can be held to save it, in a link too (`picture_menu`).
   const style = document.createElement('style');
   style.textContent = `
     html { -webkit-tap-highlight-color: transparent; }
-    button, summary, label, [role=button], [role=tab], [role=menuitem], [role=switch] {
+    a { -webkit-touch-callout: none; }
+    a img { -webkit-touch-callout: default; }
+    a, button, summary, label, [role=button], [role=tab], [role=menuitem], [role=switch] {
       -webkit-user-select: none; user-select: none; }`;
 
   const viewport = document.querySelector('meta[name=viewport]');
