@@ -174,7 +174,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def known(self):
-        return "key=made-up" in self.headers.get("Cookie", "")
+        return self.server.owner.open or "key=made-up" in self.headers.get("Cookie", "")
 
     def do_GET(self):
         owner = self.server.owner
@@ -265,7 +265,7 @@ class Server:
         self.port, self.cert, self.key, self.elsewhere = port, cert, key, elsewhere
         self.picture = self.film = b""
         self.log, self.file, self.running = [], log and open(log, "a"), None
-        self.status, self.wait = 200, 0
+        self.status, self.wait, self.open = 200, 0, False
 
     def keep(self, **what):
         self.log.append(what)
@@ -283,5 +283,6 @@ class Server:
 
     def stop(self):
         was, self.running = self.running, None
-        was.shutdown()
-        was.server_close()
+        if was:
+            was.shutdown()
+            was.server_close()

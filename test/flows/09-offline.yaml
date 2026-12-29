@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 - runScript: { file: do.js, env: { DO: "server_off" } }
 - tapOn: "Long page"
 - extendedWaitUntil: { visible: "The server does not answer", timeout: 60000 }

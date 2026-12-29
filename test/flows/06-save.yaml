@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 # Press and hold a picture: iOS itself offers to save it.
 - tapOn: "Pictures"
 - longPressOn: "Loose picture"

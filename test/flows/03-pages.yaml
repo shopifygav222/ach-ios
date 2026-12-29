@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Long page"
 - extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
 - swipe: { start: "50%,70%", end: "50%,20%" }
@@ -10,7 +11,7 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "keyboard_up" } }
 - inputText: "hello"
 - runScript: { file: do.js, env: { DO: "picture/03-keyboard" } }
-- tapOn: { point: "50%,25%" }
+- tapOn: "Done"
 - runScript: { file: do.js, env: { DO: "keyboard_down" } }
 - runScript: { file: do.js, env: { DO: "picture/03-keyboard-gone" } }
 # Back, with a swipe from the edge.
@@ -22,7 +23,7 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "keyboard_up" } }
 - inputText: "hello"
 - runScript: { file: do.js, env: { DO: "picture/03-last-field" } }
-- tapOn: { point: "50%,20%" }
+- tapOn: "Done"
 - runScript: { file: do.js, env: { DO: "keyboard_down" } }
 - swipe: { start: "0%,40%", end: "85%,40%", duration: 300 }
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }

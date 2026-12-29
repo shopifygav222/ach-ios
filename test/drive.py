@@ -10,6 +10,7 @@ import http.server
 import json
 import os
 import pathlib
+import plistlib
 import re
 import shutil
 import signal
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zipfile
 import zlib
 
 import server
@@ -181,7 +183,22 @@ def app_runs():
     return programs("CoreSimulator", "/shell.app/shell")
 
 
+def fresh():
+    """The app at its first page and the server as it should be, whatever the flow before left behind."""
+    global mark
+    simctl("terminate", ID, check=False)
+    shutil.rmtree(app_folder() / "Library/Saved Application State", ignore_errors=True)
+    site.stop()
+    site.start()
+    status(200)
+    mark = len(site.log)
+    launch()
+    seen("home")
+
+
 def lose_page():
+    global mark
+    mark = len(site.log)
     pages = programs("com.apple.WebKit.WebContent", "Simulator")
     assert pages, "found no page to end"
     for page in pages:
@@ -204,6 +221,7 @@ def change_certificate(to):
 
 
 STEPS = {
+    "fresh": fresh,
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
@@ -255,11 +273,57 @@ def stop(film):
     film.wait()
 
 
+def app_folder():
+    return pathlib.Path(run("xcrun", "simctl", "get_app_container", udid, ID, "data").strip())
+
+
 def panicked():
     """What the app wrote down if our code panicked."""
-    data = pathlib.Path(run("xcrun", "simctl", "get_app_container", udid, ID, "data").strip())
-    note = data / "Library/crash.txt"
+    note = app_folder() / "Library/crash.txt"
     return note.read_text() if note.exists() else ""
+
+
+def maestro(flows, wait, **more):
+    return subprocess.Popen(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(flows)],
+                            env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": str(wait * 1000)} | more)
+
+
+def finger_for_ios_15():
+    """Maestro's part on the phone hangs on iOS 15 before it has begun. It is started with a library
+    that iOS 15 does not have, and Apple's own part of it had a fault there until Xcode 26.5. So:
+    without that library, and if that is not enough with a newer Xcode. Says which one, or None."""
+    name = "driver-iPhoneSimulator/maestro-driver-ios-config.xctestrun"
+    folder = pathlib.Path(shutil.which("maestro")).resolve().parent.parent / "lib"
+    [jar] = [jar for jar in folder.glob("*.jar") if name in zipfile.ZipFile(jar).namelist()]
+    settings = plistlib.loads(zipfile.ZipFile(jar).read(name))
+    ours = settings["maestro-driver-iosUITests"]
+    ours["UITargetAppPerformanceAntipatternCheckerEnabled"] = False
+    for part in ours.values():
+        if isinstance(part, dict):
+            part.pop("DYLD_INSERT_LIBRARIES", None)
+    (TMP / name).parent.mkdir()
+    (TMP / name).write_bytes(plistlib.dumps(settings))
+    run("zip", jar, name, cwd=TMP)
+
+    (TMP / "hello.yaml").write_text(f"appId: {ID}\n---\n- assertVisible: 'Where is your server.*'\n")
+    for xcode in "Xcode_26.3", "Xcode_26.6":
+        began = time.time()
+        way = {"DEVELOPER_DIR": f"/Applications/{xcode}.app/Contents/Developer"}
+        trying = maestro(TMP / "hello.yaml", 150, **way)
+        try:
+            trying.wait(100)
+        except subprocess.TimeoutExpired:
+            for one in programs("CoreSimulator", "maestro-driver-iosUITests-Runner.app/"):
+                print(run("sample", one, 1, check=False)[:5000], flush=True)
+            trying.wait()
+        print(f"   Maestro on iOS 15 with {xcode}: {trying.returncode}, {time.time() - began:.0f} s", flush=True)
+        if trying.returncode == 0:
+            return way
+        for note in sorted((pathlib.Path.home() / "Library/Logs/DiagnosticReports").glob("maestro*"))[-1:]:
+            print(note.read_text()[:4000])
+        said = simctl("spawn", "log", "show", "--last", "4m", "--style", "compact", "--predicate",
+                      'process CONTAINS "maestro-driver" OR eventMessage CONTAINS "maestro-driver"', check=False)
+        print("\n".join(line[:400] for line in said.splitlines()[-60:]), flush=True)
 
 
 def moments():
@@ -275,6 +339,10 @@ def launch(*more):
 def by_hand():
     """What needs no finger."""
     global mark, told
+    site.stop()
+    site.start()
+    status(200)
+    site.open = True  # also when the flow that pairs did not get that far
     here = ("-server", "https://localhost:8443")
     print("--- The start, as a video", flush=True)
     simctl("terminate", ID, check=False)
@@ -364,9 +432,9 @@ try:
     flows = shutil.copytree(HERE / "flows", TMP / "flows")
     last = flows / "12-another-address.yaml"
     last.write_text(last.read_text().replace("61%,25%", ICON))
+    way = finger_for_ios_15() if IOS == "15.5" else {}
     film = recording("flows.mp4")
-    good = subprocess.run(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(flows)],
-                          env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": "600000"}).returncode == 0
+    good = way is not None and maestro(flows, 600, **way).wait() == 0
     stop(film)
     assert not panicked(), panicked()
     by_hand()

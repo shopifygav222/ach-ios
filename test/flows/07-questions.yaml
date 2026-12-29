@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Questions"
 - tapOn: "Tell me"
 - extendedWaitUntil: { visible: "Something to know", timeout: 60000 }

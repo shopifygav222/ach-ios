@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Upload"
 - tapOn: "Choose a file.*"
 - runScript: { file: do.js, env: { DO: "picture/05-choose/1" } }

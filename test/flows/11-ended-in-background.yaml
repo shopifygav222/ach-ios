@@ -1,5 +1,8 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
+- tapOn: "Long page"
+- extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
 # iOS ends the whole app in the background: it opens where it was, with the way back.
 - pressKey: Home
 - runScript: { file: do.js, env: { DO: "end_app/3" } }

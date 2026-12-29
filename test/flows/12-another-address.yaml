@@ -1,5 +1,6 @@
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: do.js, env: { DO: "fresh" } }
 - pressKey: Home
 # Press and hold the icon. drive.py puts in where it is on each phone. Maestro's own way holds it for so
 # long that iOS wants to move the icon.
