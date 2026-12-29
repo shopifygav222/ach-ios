@@ -1,0 +1,74 @@
+[package]
+name = "shell"
+version = "0.0.0" # not used: tools/bundle.py writes the app's version (see app/app.json)
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Only what is used. No crate or feature here compiles C, so the code can be checked on Linux.
+[dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSObject",
+    "NSPathUtilities",
+    "NSString",
+    "NSURL",
+    "NSURLRequest",
+    "NSUserDefaults",
+] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "UIAction",
+    "UIApplication",
+    "UIButton",
+    "UIButtonConfiguration",
+    "UIColor",
+    "UIContentSizeCategoryAdjusting",
+    "UIControl",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIGeometry",
+    "UILabel",
+    "UILayoutGuide",
+    "UIMenuElement",
+    "UIOrientation",
+    "UIPasteboard",
+    "UIResponder",
+    "UIScene",
+    "UISceneDefinitions",
+    "UISceneOptions",
+    "UISceneSession",
+    "UIScrollView",
+    "UIStackView",
+    "UITextView",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+    "UIWindowScene",
+] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "WKWebViewConfiguration"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo" # function names stay, so that a crash report from a phone can be read
+
+# What the checks run: the release build plus objc2's own checks of every call into iOS.
+[profile.checked]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug-assertions = true
+overflow-checks = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

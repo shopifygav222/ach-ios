@@ -1,0 +1,3 @@
+# The lowest iOS the program runs on. app/app.json says the same, and tools/check_ipa.py compares.
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "15.0"
