@@ -89,7 +89,7 @@ def until(what, true, seconds=60):
     raise AssertionError(f"waited {seconds} seconds for {what}")
 
 
-def seen(what):
+def seen(what, seconds=60):
     """The next report of this kind from a page."""
     def look():
         global mark
@@ -97,7 +97,7 @@ def seen(what):
             if site.log[at].get("what") == what:
                 mark = at + 1
                 return site.log[at]
-    found = until(f"the page to report '{what}'", look)
+    found = until(f"the page to report '{what}'", look, seconds)
     print("  ", json.dumps(found), flush=True)
     return found
 
@@ -216,6 +216,16 @@ def status(what):
     site.status = what
 
 
+def went_elsewhere():
+    """The other website was asked for: by Safari, which Maestro does not see."""
+    until("Safari to open the other website", lambda: any("answered" in line for line in elsewhere.log))
+
+
+def late_answer():
+    late.go.set()
+    until("the late answer", lambda: any("answered" in line for line in late.log))
+
+
 def change_certificate(to):
     site.stop()
     site.start(to)
@@ -234,7 +244,7 @@ STEPS = {
     "server_off": lambda: site.stop(), "server_on": lambda: site.start(),
     "gateway_down": lambda: status(502), "gateway_up": lambda: status(200),
     "silent": lambda: status("silent"), "talking": lambda: status(200),
-    "late_answer": lambda: until("the late answer", lambda: any("answered" in line for line in late.log)),
+    "went_elsewhere": went_elsewhere, "late_answer": late_answer,
     "strange_certificate": lambda: change_certificate(strange), "own_certificate": lambda: change_certificate(trusted),
 }
 
@@ -388,12 +398,12 @@ def by_hand():
     picture("21-home-screen", "3")
 
     if "offline" in sys.argv:
-        print("--- No internet: this Mac leaves the network, and comes back by itself after half a minute", flush=True)
+        print("--- No internet: this Mac leaves the network, and comes back by itself after a minute", flush=True)
         card = re.search(r"interface: (\w+)", run("route", "-n", "get", "default"))[1]
-        away = subprocess.Popen(["sudo", "sh", "-c", f"ifconfig {card} down; sleep 30; ifconfig {card} up"])
+        away = subprocess.Popen(["sudo", "sh", "-c", f"ifconfig {card} down; sleep 60; ifconfig {card} up"])
         time.sleep(5)
         launch("-server", "https://example.com")
-        picture("23-no-internet", "10")
+        picture("23-no-internet", "35")
         away.wait()
         time.sleep(10)
 
@@ -408,7 +418,7 @@ stranger = server.Server(8445, *strange)
 empty = server.Server(8446, *trusted)
 empty.status = 404
 late = server.Server(8447, *trusted, elsewhere=True)
-late.wait = 8
+late.go.clear()
 
 udid = run("xcrun", "simctl", "create", "check", PHONE, "com.apple.CoreSimulator.SimRuntime.iOS-" + IOS.replace(".", "-")).strip()
 try:
@@ -429,6 +439,17 @@ try:
     for other in (elsewhere, stranger, empty, late):
         other.start()
     photos_before = photos()
+
+    # A new phone can take minutes to make up its mind about the first certificate it meets. That is
+    # over before the flows begin, and they begin with an app that is new again.
+    began, site.open = time.time(), True
+    launch("-server", "https://localhost:8443")
+    seen("home", 900)
+    print(f"   the first page took {time.time() - began:.0f} s", flush=True)
+    site.open = False
+    simctl("uninstall", ID)
+    simctl("install", APP)
+    launch()
     threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8090), Asked).serve_forever, daemon=True).start()
 
     flows = shutil.copytree(HERE / "flows", TMP / "flows")

@@ -179,7 +179,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         owner = self.server.owner
         self.keep(range=self.headers.get("Range"))
-        time.sleep(owner.wait)
+        owner.go.wait(60)
         if owner.status == "silent":
             return time.sleep(100)
         if owner.status == "half":
@@ -265,7 +265,8 @@ class Server:
         self.port, self.cert, self.key, self.elsewhere = port, cert, key, elsewhere
         self.picture = self.film = b""
         self.log, self.file, self.running = [], log and open(log, "a"), None
-        self.status, self.wait, self.open = 200, 0, False
+        self.status, self.open, self.go = 200, False, threading.Event()  # nothing is answered before `go`
+        self.go.set()
 
     def keep(self, **what):
         self.log.append(what)

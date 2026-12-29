@@ -2,7 +2,7 @@ appId: io.github.shopifygav222.shell
 ---
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Elsewhere"
-- extendedWaitUntil: { visible: "Another website", timeout: 60000 }
-- runScript: { file: do.js, env: { DO: "picture/08-safari" } }
+- runScript: { file: do.js, env: { DO: "went_elsewhere" } }
+- runScript: { file: do.js, env: { DO: "picture/08-safari/3" } }
 - launchApp: { stopApp: false }
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }
