@@ -27,8 +27,17 @@ SCRIPT = """
   const watch = (field) => {
     const more = () => ({ ...size(), typed: field.value, top: field.getBoundingClientRect().top,
       end: field.getBoundingClientRect().bottom });
-    field.addEventListener('focus', () => setTimeout(() => report('keyboard up', more()), 1200));
-    field.addEventListener('blur', () => setTimeout(() => report('keyboard down', more()), 1200));
+    // A phone's first keyboard can take seconds to come. Told when it is there, or after 8 seconds anyway.
+    const tell = (what, up) => {
+      const began = performance.now();
+      (function look() {
+        const there = visualViewport.height < innerHeight - 150;
+        if (there !== up && performance.now() - began < 8000) return setTimeout(look, 50);
+        setTimeout(() => report(what, more()), 700);
+      })();
+    };
+    field.addEventListener('focus', () => tell('keyboard up', true));
+    field.addEventListener('blur', () => tell('keyboard down', false));
   };
 """
 

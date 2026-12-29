@@ -139,7 +139,7 @@ def swiped():
 
 
 def seeked():
-    it = seen("seeked")
+    it = seen("seeked", 240)  # a phone's first video, on a slow Mac
     assert abs(it["at"] / it["of"] - 0.6) < 0.05
     assert any(line["path"] == "/film.mp4" and line.get("range") for line in site.log), "the video was not asked for in parts"
 
@@ -183,11 +183,16 @@ def app_runs():
     return programs("CoreSimulator", "/shell.app/shell")
 
 
+def forget_page():
+    """Or the app opens the page it was at, which the phone still has, server or not."""
+    simctl("terminate", ID, check=False)
+    shutil.rmtree(app_folder() / "Library/Saved Application State", ignore_errors=True)
+
+
 def fresh():
     """The app at its first page and the server as it should be, whatever the flow before left behind."""
     global mark
-    simctl("terminate", ID, check=False)
-    shutil.rmtree(app_folder() / "Library/Saved Application State", ignore_errors=True)
+    forget_page()
     site.stop()
     site.start()
     status(200)
@@ -370,12 +375,14 @@ def by_hand():
     print("--- Starts that go wrong", flush=True)
     for how in "silent", "half", "away", "file":
         status(how)
+        forget_page()
         launch(*here)
         picture(f"22-start-{how}", "6")
         if how == "silent":
             picture("22-start-silent-gave-up", "20")
     # iOS throws the page away before it has come.
     status("silent")
+    forget_page()
     launch(*here)
     time.sleep(6)
     status(200)
