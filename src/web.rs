@@ -2,6 +2,7 @@
 
 use std::{
     cell::{Cell, OnceCell, RefCell},
+    collections::HashSet,
     time::{Duration, Instant},
 };
 
@@ -27,7 +28,7 @@ use objc2_ui_kit::{
     UIView, UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
 };
 use objc2_web_kit::{
-    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKBackForwardList, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKScriptMessage,
     WKScriptMessageHandler, WKUIDelegate, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
     WKWebViewConfiguration, WKWindowFeatures,
@@ -88,6 +89,9 @@ impl WebView {
         #[unsafe(method(URL))]
         fn url(&self) -> Option<Retained<NSURL>>;
 
+        #[unsafe(method(backForwardList))]
+        fn way_here(&self) -> Retained<WKBackForwardList>;
+
         /// The page, the way there and how far it is scrolled, for `set_state`.
         #[unsafe(method(interactionState))]
         fn state(&self) -> Option<Retained<AnyObject>>;
@@ -104,6 +108,8 @@ pub struct Inner {
     downloads: OnceCell<Retained<Downloads>>,
     /// Whether there is a page.
     arrived: Cell<bool>,
+    /// Addresses that brought an error, or the page that asks to be paired: none to come back to.
+    bad: RefCell<HashSet<String>>,
     /// What "Try again" asks for: the last page that was wanted.
     wanted: RefCell<Option<Retained<NSURL>>>,
     /// Lies over the page until it stands still.
@@ -319,6 +325,7 @@ impl WebScreen {
             web: OnceCell::new(),
             downloads: OnceCell::new(),
             arrived: Cell::new(false),
+            bad: RefCell::default(),
             wanted: RefCell::new(None),
             curtain: RefCell::new(None),
             cover: RefCell::new(None),
@@ -337,18 +344,28 @@ impl WebScreen {
         this.close_curtain();
         let _ = this.ivars().downloads.set(Downloads::new(&this, mtm));
 
-        let state = state.and_then(|state| {
-            let same = state.objectForKey(ns_string!("server"))?.downcast_ref::<NSString>()?.to_string()
-                == this.ivars().site.as_str();
-            state.objectForKey(ns_string!("page")).filter(|_| same)
-        });
-        if let Some(state) = state {
-            unsafe { this.web().set_state(&state) };
-        }
-        if this.web().url().is_none() {
+        if !state.is_some_and(|note| this.come_back(&note)) {
             this.first_page();
         }
         this
+    }
+
+    /// To the page of the note, if that is one of this server's. WebKit knows the way back from there
+    /// too, and how far it was scrolled. If it does not take its part of the note, the address is left.
+    fn come_back(&self, note: &NSDictionary) -> bool {
+        let address = note.objectForKey(ns_string!("address")).and_then(|it| it.downcast::<NSString>().ok());
+        let Some(address) = address.filter(|address| self.ivars().site.has(&address.to_string())) else {
+            return false;
+        };
+        if let Some(state) = note.objectForKey(ns_string!("state")) {
+            unsafe { self.web().set_state(&state) };
+        }
+        let taken = self.web().url().is_some();
+        moment(if taken { "back to the page, by WebKit" } else { "back to the page, by its address" });
+        if !taken && let Some(url) = NSURL::URLWithString(&address) {
+            self.load(&url);
+        }
+        true
     }
 
     fn web_view(&self, frame: CGRect, mtm: MainThreadMarker) -> Retained<WebView> {
@@ -483,6 +500,9 @@ impl WebScreen {
         // offered for saving instead.
         let page = answer.MIMEType().is_some_and(|kind| &*kind == ns_string!("text/html"));
         if page || status >= 400 {
+            let address = answer.URL().and_then(|url| url.absoluteString()).unwrap_or_default().to_string();
+            let mut bad = self.ivars().bad.borrow_mut();
+            if status < 400 { bad.remove(&address) } else { bad.insert(address) };
             WKNavigationResponsePolicy::Allow
         } else {
             WKNavigationResponsePolicy::Download
@@ -689,10 +709,23 @@ impl WebScreen {
         address::change(self, &self.ivars().site, done, self.mtm());
     }
 
-    /// What iOS keeps for us in case it has to end the app while it is in the background.
-    pub fn leave_note(&self) -> Option<Retained<NSDictionary<NSString, AnyObject>>> {
-        let page = self.web().state()?;
-        let server = NSString::from_str(self.ivars().site.as_str());
-        Some(NSDictionary::from_slices(&[ns_string!("server"), ns_string!("page")], &[&*server, &*page]))
+    /// The page to come back to if iOS ends the app while it is away, and the window it is for.
+    pub fn leave_note(&self, window: &NSString) -> Option<Retained<NSDictionary<NSString, AnyObject>>> {
+        // Not `url`: that may be a page which has been asked for and is not there yet.
+        let there = || unsafe { self.web().way_here().currentItem().map(|page| page.URL()) };
+        let wanted = || self.ivars().wanted.borrow().clone();
+        let page = if self.ivars().arrived.get() { there() } else { wanted() };
+        let address = page?.absoluteString()?;
+        if self.ivars().bad.borrow().contains(&address.to_string()) {
+            return None;
+        }
+        let mut names = vec![ns_string!("window"), ns_string!("address")];
+        let mut parts: Vec<&AnyObject> = vec![window, &address];
+        let state = self.web().state();
+        if let Some(state) = &state {
+            names.push(ns_string!("state"));
+            parts.push(state);
+        }
+        Some(NSDictionary::from_slices(&names, &parts))
     }
 }

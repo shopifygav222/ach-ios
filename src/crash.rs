@@ -7,19 +7,21 @@
 use std::{backtrace::Backtrace, fs, panic, path::PathBuf, sync::OnceLock};
 
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_foundation::{NSHomeDirectory, NSString};
+use objc2_foundation::NSString;
 use objc2_ui_kit::{
     UIContentSizeCategoryAdjusting, UIEdgeInsets, UIFont, UIFontTextStyleBody, UIPasteboard, UITextView,
 };
 
-use crate::screen::{PANEL, Place, Screen, TEXT, button, column, heading, relabel};
+use crate::{
+    library,
+    screen::{PANEL, Place, Screen, TEXT, button, column, heading, relabel},
+};
 
 static NOTE: OnceLock<PathBuf> = OnceLock::new();
 
 /// To be called first. The note goes into the app's own Library folder.
 pub fn keep_notes() {
-    let path = PathBuf::from(NSHomeDirectory().to_string()).join("Library/crash.txt");
-    let _ = NOTE.set(path);
+    let _ = NOTE.set(library("crash.txt"));
     let usual = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         if let Some(path) = NOTE.get() {

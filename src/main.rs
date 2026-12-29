@@ -11,10 +11,15 @@ mod screen;
 mod site;
 mod web;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};
-use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{NSHomeDirectory, NSObject, NSObjectProtocol, NSString};
 use objc2_ui_kit::{UIApplication, UIApplicationDelegate, UIInterfaceOrientationMask, UIResponder, UIWindow};
 
 define_class!(
@@ -39,11 +44,17 @@ define_class!(
     }
 );
 
-/// For the checks: when each step of the start happened. The real app says nothing.
+/// A file in the app's own Library folder.
+fn library(name: &str) -> PathBuf {
+    PathBuf::from(NSHomeDirectory().to_string()).join("Library").join(name)
+}
+
+/// For the checks: what happened, and when. The real app writes nothing down.
 fn moment(what: &str) {
     if cfg!(debug_assertions) {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        eprintln!("moment {:.3} {what}", now.as_secs_f64());
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        let file = fs::OpenOptions::new().create(true).append(true).open(library("moments.txt"));
+        let _ = file.and_then(|mut file| writeln!(file, "moment {now:.3} {what}"));
     }
 }
 
