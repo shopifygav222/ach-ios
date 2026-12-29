@@ -15,10 +15,9 @@ use objc2::{
 };
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{
-    NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString, NSTimer, NSURL,
-    NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
-    NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed, NSURLRequest,
-    NSURLRequestCachePolicy, ns_string,
+    NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString,
+    NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
+    NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed, NSURLRequest, ns_string,
 };
 use objc2_ui_kit::{
     NSTextAlignment, UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIApplication,
@@ -42,6 +41,9 @@ use crate::{
     screen::{ACCENT, BACKGROUND, Place, Screen, busy, button, column, heading, paragraph},
     site::Site,
 };
+
+/// How many seconds a page may take to begin, once it is asked for.
+const PATIENCE: f64 = 20.0;
 
 extern_class!(
     /// `objc2-web-kit` knows this class only as it is on the Mac. This is the iPhone's, with the
@@ -118,6 +120,10 @@ pub struct Inner {
     cover: RefCell<Option<Retained<UIView>>>,
     again: RefCell<Option<Retained<UIButton>>>,
     wheel: RefCell<Option<Retained<UIView>>>,
+    /// Runs while a page has been asked for and nothing of it has come.
+    waiting: RefCell<Option<Retained<NSTimer>>>,
+    /// It ran out. If that page still comes, nobody waits for it any more.
+    gave_up: Cell<bool>,
     /// When iOS last threw the page away, and whether that is still to be put right.
     thrown_away: Cell<Option<Instant>>,
     stale: Cell<bool>,
@@ -159,18 +165,23 @@ define_class!(
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
-        fn answer_is_download(&self, _web: &WebView, _answer: &WKNavigationResponse, download: &WKDownload) {
+        fn answer_is_download(&self, _web: &WebView, answer: &WKNavigationResponse, download: &WKDownload) {
+            if unsafe { answer.isForMainFrame() } {
+                self.no_new_page();
+            }
             self.downloads().take(download);
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
             self.show_wheel();
+            self.wait();
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn arrived(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
             moment("the page begins");
+            self.stop_waiting();
             self.ivars().arrived.set(true);
             self.uncover();
             // `ready` (page.js) opens the curtain. But a page can hang half way, and what there is
@@ -192,7 +203,11 @@ define_class!(
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn failed(&self, _web: &WebView, _navigation: Option<&WKNavigation>, error: &NSError) {
-            self.went_wrong(error);
+            moment(&format!("no page: {} {}", error.domain(), error.code()));
+            self.stop_waiting();
+            if !self.ivars().gave_up.replace(false) {
+                self.went_wrong(error);
+            }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -204,6 +219,7 @@ define_class!(
         /// What is left is an empty screen.
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn page_thrown_away(&self, _web: &WebView) {
+            self.stop_waiting();
             self.close_curtain();
             self.ivars().arrived.set(false);
             let before = self.ivars().thrown_away.replace(Some(Instant::now()));
@@ -331,6 +347,8 @@ impl WebScreen {
             cover: RefCell::new(None),
             again: RefCell::new(None),
             wheel: RefCell::new(None),
+            waiting: RefCell::new(None),
+            gave_up: Cell::new(false),
             thrown_away: Cell::new(None),
             stale: Cell::new(false),
         });
@@ -430,11 +448,7 @@ impl WebScreen {
 
     fn load(&self, url: &NSURL) {
         moment("a page is asked for");
-        self.web().load(&NSURLRequest::requestWithURL_cachePolicy_timeoutInterval(
-            url,
-            NSURLRequestCachePolicy::UseProtocolCachePolicy,
-            20.0, // the default is 60 seconds of nothing
-        ));
+        self.web().load(&NSURLRequest::requestWithURL(url));
     }
 
     fn where_to(&self, action: &WKNavigationAction) -> WKNavigationActionPolicy {
@@ -480,6 +494,12 @@ impl WebScreen {
         let attached = http
             .and_then(|http| http.valueForHTTPHeaderField(ns_string!("Content-Disposition")))
             .is_some_and(|value| value.to_string().to_ascii_lowercase().starts_with("attachment"));
+        if main && self.ivars().gave_up.get() {
+            return WKNavigationResponsePolicy::Cancel;
+        }
+        if main {
+            self.wait_on(); // for the page itself
+        }
         if attached || !known {
             return WKNavigationResponsePolicy::Download;
         }
@@ -502,7 +522,11 @@ impl WebScreen {
         if page || status >= 400 {
             let address = answer.URL().and_then(|url| url.absoluteString()).unwrap_or_default().to_string();
             let mut bad = self.ivars().bad.borrow_mut();
-            if status < 400 { bad.remove(&address) } else { bad.insert(address) };
+            if status < 400 {
+                bad.remove(&address)
+            } else {
+                bad.insert(address)
+            };
             WKNavigationResponsePolicy::Allow
         } else {
             WKNavigationResponsePolicy::Download
@@ -511,19 +535,48 @@ impl WebScreen {
 
     // ---- when there is no page ----
 
+    /// WebKit itself sets no limit when a link is tapped: the page before would stay for good, with the
+    /// wheel on it.
+    fn wait(&self) {
+        self.stop_waiting();
+        self.ivars().gave_up.set(false);
+        let this = Weak::new(self);
+        let over = RcBlock::new(move |_| {
+            if let Some(this) = this.load() {
+                this.give_up();
+            }
+        });
+        let timer = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(PATIENCE, false, &over) };
+        self.ivars().waiting.replace(Some(timer));
+    }
+
+    /// From now on, the full time again.
+    fn wait_on(&self) {
+        if let Some(timer) = &*self.ivars().waiting.borrow() {
+            timer.setFireDate(&NSDate::dateWithTimeIntervalSinceNow(PATIENCE));
+        }
+    }
+
+    fn stop_waiting(&self) {
+        if let Some(timer) = self.ivars().waiting.take() {
+            timer.invalidate();
+        }
+    }
+
+    /// The page is not called off: that would also end what the page before still has going, an upload
+    /// for example. It is only not let in when it comes after all (`what_came`).
+    fn give_up(&self) {
+        self.stop_waiting();
+        self.ivars().gave_up.set(true);
+        self.hide_wheel();
+        let text = format!("It has said nothing for {PATIENCE} seconds.");
+        self.cover("wifi.slash", "The server does not answer", &text);
+    }
+
     fn went_wrong(&self, error: &NSError) {
         self.hide_wheel();
         if &*error.domain() != unsafe { NSURLErrorDomain } {
-            // No failure: we said no ourselves, or it became a download. If we have just said why, that
-            // stays. Else the page before is shown again. At the start there is none.
-            let said =
-                self.ivars().again.borrow().as_ref().is_some_and(|again| again.isUserInteractionEnabled());
-            if !said && self.ivars().arrived.get() {
-                self.uncover();
-            } else if !said {
-                self.cover("doc", "There is no page at this address", "The server sent something else.");
-            }
-            return;
+            return self.no_new_page(); // no failure: we said no ourselves, or it became a download
         }
         if error.code() == NSURLErrorCancelled {
             return; // the next page was asked for before this one came
@@ -537,6 +590,19 @@ impl WebScreen {
             self.cover("lock.slash", "The connection is not safe", &why);
         } else {
             self.cover("wifi.slash", "The server does not answer", &why);
+        }
+    }
+
+    /// If we have just said why, that stays. Else the page before is shown again. At the start there is
+    /// none.
+    fn no_new_page(&self) {
+        self.stop_waiting();
+        self.hide_wheel();
+        let said = self.ivars().again.borrow().as_ref().is_some_and(|again| again.isUserInteractionEnabled());
+        if !said && self.ivars().arrived.get() {
+            self.uncover();
+        } else if !said {
+            self.cover("doc", "There is no page at this address", "The server sent something else.");
         }
     }
 
@@ -681,8 +747,16 @@ impl WebScreen {
 
     // ---- asked from outside ----
 
+    /// While the app is away, iOS stops it, and the time does not count.
+    pub fn went_away(&self) {
+        if let Some(timer) = &*self.ivars().waiting.borrow() {
+            timer.setFireDate(&NSDate::distantFuture());
+        }
+    }
+
     /// The app is in front again.
     pub fn came_back(&self) {
+        self.wait_on();
         if self.ivars().stale.take() {
             self.once_more();
         } else if self.ivars().cover.borrow().is_some() {
@@ -721,7 +795,9 @@ impl WebScreen {
         }
         let mut names = vec![ns_string!("window"), ns_string!("address")];
         let mut parts: Vec<&AnyObject> = vec![window, &address];
-        let state = self.web().state();
+        // WebKit would go on to a page that has not come.
+        let busy = self.ivars().waiting.borrow().is_some() || self.ivars().gave_up.get();
+        let state = self.web().state().filter(|_| !busy);
         if let Some(state) = &state {
             names.push(ns_string!("state"));
             parts.push(state);

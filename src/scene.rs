@@ -69,6 +69,9 @@ define_class!(
 
         #[unsafe(method(sceneDidEnterBackground:))]
         fn away(&self, scene: &UIScene) {
+            if let Some(web) = self.web() {
+                web.went_away();
+            }
             let note = self.note(scene);
             moment(&format!("the app leaves the screen, with a page to come back to: {}", note.is_some()));
             let path = library(NOTE);
