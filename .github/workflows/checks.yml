@@ -1,0 +1,95 @@
+# On every push: a quick look on Linux, then on a Mac the app is run on a simulated iPhone and the
+# .ipa for real iPhones is made and examined. release.yml runs all of this and releases that same .ipa.
+name: checks
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-checks
+  cancel-in-progress: true
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The list of private words is never on GitHub. Here: the check itself works, and every commit
+      # carries the right name and email. The words are checked before a commit leaves the PC.
+      - name: Private words and names
+        run: |
+          tools/check-private.test.sh
+          echo "nothing-has-this-$RANDOM$RANDOM$RANDOM" > ../list
+          git config check.list "$PWD/../list"
+          tools/check-private.sh range HEAD
+      - name: Rust
+        run: |
+          rustup toolchain install $RUST --profile minimal --component clippy,rustfmt --target aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default $RUST
+      - run: cargo fmt --check
+      - name: Compile for the iPhone and the simulator, without linking
+        run: |
+          cargo clippy --locked --release --target aarch64-apple-ios -- -D warnings
+          cargo clippy --locked --profile checked --target aarch64-apple-ios-sim -- -D warnings
+
+  iphone:
+    needs: quick
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install $RUST --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default $RUST
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: iphone-${{ env.RUST }}-xcode26.3-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
+      - name: Build
+        run: |
+          cargo build --locked --profile checked --target aarch64-apple-ios-sim
+          cargo build --locked --release --target aarch64-apple-ios
+      - name: Make the app and the .ipa
+        run: |
+          read -r version build <<< "$(tools/source.py next)"
+          tools/bundle.py iphonesimulator target/aarch64-apple-ios-sim/checked/shell "$version" "$build" out/simulator
+          tools/bundle.py iphoneos target/aarch64-apple-ios/release/shell "$version" "$build" out/device
+      - name: Will a signer and a real iPhone take the .ipa?
+        run: tools/check_ipa.py out/device/app.ipa
+      - name: Will the stores take it from source.json?
+        run: |
+          tools/source.py add out/device/app.ipa app/whats-new.txt
+          tools/source.py check out/device/app.ipa
+      - name: What would Xcode have made of it?
+        run: test/xcode_compare.py out/device/shell.app
+      - name: Run it, iPhone 16 Pro Max with iOS 26.2
+        run: test/simulator.sh out/simulator/shell.app "iPhone 16 Pro Max" 26.2 out/pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: out/pictures
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ipa
+          path: out/device/app.ipa
+          retention-days: 14
