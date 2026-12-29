@@ -19,6 +19,7 @@ appId: io.github.shopifygav222.shell
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }
 # A field at the very end of a page stays in sight when the keyboard comes.
 - tapOn: "Form"
+- swipe: { start: "50%,70%", end: "50%,20%" }
 - tapOn: "Last field"
 - runScript: { file: do.js, env: { DO: "keyboard_up" } }
 - inputText: "hello"

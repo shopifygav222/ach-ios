@@ -191,8 +191,9 @@ def fresh():
     site.stop()
     site.start()
     status(200)
+    site.open = True  # also when the flow that pairs did not get that far
     mark = len(site.log)
-    launch()
+    launch("-server", "https://localhost:8443")
     seen("home")
 
 
@@ -380,6 +381,7 @@ def by_hand():
     picture("20-after-a-panic", "3")
     print(panicked()[:600])
     assert "asked to" in panicked()
+    (app_folder() / "Library/crash.txt").unlink()
 
     print("--- The icon", flush=True)
     simctl("terminate", ID, check=False)
@@ -440,4 +442,7 @@ try:
     by_hand()
 finally:
     run("xcrun", "simctl", "delete", udid, check=False)
+    for folder in pathlib.Path("/Library/Logs/DiagnosticReports"), pathlib.Path.home() / "Library/Logs/DiagnosticReports":
+        for note in sorted(folder.glob("*.ips")):
+            print("   something crashed on this Mac:", note.name)
 sys.exit(0 if good else "BAD: not every flow went well")

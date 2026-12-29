@@ -166,7 +166,6 @@ define_class!(
         fn arrived(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
             moment("the page begins");
             self.ivars().arrived.set(true);
-            self.hide_wheel();
             self.uncover();
             // `ready` (page.js) opens the curtain. But a page can hang half way, and what there is
             // of it is better than the dark.
@@ -177,6 +176,12 @@ define_class!(
                 }
             });
             unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.0, false, &open) };
+        }
+
+        /// `ready` was sooner, but not every page has our script: a bare error is no HTML.
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn all_there(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
+            self.hide_wheel();
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -286,6 +291,7 @@ define_class!(
         fn page_says(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
             let mtm = self.mtm();
             if &*unsafe { message.name() } == ns_string!("ready") {
+                self.hide_wheel();
                 return self.open_curtain();
             }
             let body = unsafe { message.body() };
@@ -618,7 +624,7 @@ impl WebScreen {
     }
 
     /// A small turning wheel, but only when a page takes longer than a second. The page that is
-    /// there stays until the next one comes.
+    /// there stays until the next one comes. When that comes only half, the wheel goes on turning.
     fn show_wheel(&self) {
         self.hide_wheel();
         if self.ivars().cover.borrow().is_some() {

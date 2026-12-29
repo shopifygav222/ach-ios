@@ -187,7 +187,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", "100000")
             self.end_headers()
-            self.wfile.write(page("<h1>Half a page</h1>").removesuffix(b"</html>"))
+            self.wfile.write(page("<h1>Half a page</h1>" + "<p>And no more of it comes.</p>" * 40).removesuffix(b"</html>"))
             return time.sleep(100)
         if owner.status == "away":
             return self.answer(302, Location="https://localhost:8444/")

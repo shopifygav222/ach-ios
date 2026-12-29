@@ -35,10 +35,11 @@ appId: io.github.shopifygav222.shell
 - tapOn: "Change server address"
 - extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
 - eraseText: 60
-- inputText: "127.0.0.1:8443"
+- inputText: "localhost:8444"
 - tapOn: "Connect"
-- extendedWaitUntil: { visible: "Pairing", timeout: 60000 }
+- extendedWaitUntil: { visible: "Another website", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "picture/12-changed" } }
 # It stays so.
 - stopApp
 - launchApp
-- extendedWaitUntil: { visible: "Pairing", timeout: 60000 }
+- extendedWaitUntil: { visible: "Another website", timeout: 60000 }

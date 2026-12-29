@@ -15,6 +15,9 @@ appId: io.github.shopifygav222.shell
 - eraseText: 40
 - inputText: "localhost:8445"
 - tapOn: "Connect"
+- extendedWaitUntil: { visible: "The certificate for this server is invalid.*|The request timed out.", timeout: 60000 }
+# A simulated phone on a busy Mac can take too long to judge its first certificate.
+- runFlow: { when: { visible: "The request timed out." }, commands: [ tapOn: "Connect" ] }
 - extendedWaitUntil: { visible: "The certificate for this server is invalid.*", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/01-address-certificate" } }
 - eraseText: 40
