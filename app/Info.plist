@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What we decide. tools/bundle.py adds the name, identifier and versions, and what Apple's tools report. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- iPhone only -->
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+	</array>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<!-- The way an app starts since iOS 13; required when built with the SDK that follows iOS 26's -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Main</string>
+					<key>UISceneDelegateClassName</key>
+					<string>SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<!-- What iOS shows before the app runs: the app's own background color, nothing else -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchColor</string>
+	</dict>
+	<!-- Dark throughout: light clock, dark keyboard, pickers and alerts -->
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<!-- Starts upright. A full-screen video may turn (src/main.rs) -->
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<!-- Without it an iPhone holds the app at 60 pictures a second -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<!-- iOS ends an app that uses these without saying why. source.json must name the same three -->
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo or a video for an upload.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>To record sound with a video for an upload.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save pictures and videos to Photos.</string>
+</dict>
+</plist>
