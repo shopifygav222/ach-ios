@@ -114,7 +114,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: owner, phone: iPhone 16 Pro Max, ios: "26.2", on: macos-26, xcode: Xcode_26.3, also: offline }
+          - { name: owner, phone: iPhone 16 Pro Max, ios: "26.2", on: macos-26, xcode: Xcode_26.3 }
           - { name: newest, phone: iPhone 16 Pro Max, ios: "27.2", on: xcode-27 }
           # The oldest iOS that the smallest iPhone in use can have. GitHub's Macs do not carry it.
           - { name: small, phone: iPhone SE (3rd generation), ios: "15.5", on: macos-26, xcode: Xcode_26.3 }
@@ -143,7 +143,7 @@ jobs:
       - name: Use it
         run: |
           tar -xf out/simulator.tar -C out
-          test/drive.py out/shell.app "${{ matrix.phone }}" ${{ matrix.ios }} out/pictures ${{ matrix.also }}
+          test/drive.py out/shell.app "${{ matrix.phone }}" ${{ matrix.ios }} out/pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -155,6 +155,7 @@ jobs:
   start:
     name: No white frame at the start
     needs: phones
+    if: "!cancelled() && needs.phones.result != 'skipped'" # also when a phone's flow failed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

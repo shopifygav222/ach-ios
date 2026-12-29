@@ -1,13 +1,5 @@
-# Back to the page before: with a swipe from the edge on the phone where a machine can make one
-# (see ../../mouse.py), on the others with a button in the page.
+# Back to the first page, with a button in the page. The swipe from the edge: see ../../mouse.py.
 appId: io.github.shopifygav222.shell
 ---
-- runFlow:
-    when: { true: "${EDGE == 'yes'}" }
-    commands:
-      - runScript: { file: ../do.js, env: { DO: "swipe_back" } }
-- runFlow:
-    when: { true: "${EDGE != 'yes'}" }
-    commands:
-      - tapOn: "Way back"
+- tapOn: "Way back"
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the app on a simulated iPhone against the made-up server, with Maestro as the finger.
 
-  drive.py <shell.app> <phone> <iOS> <folder for pictures> [offline]
+  drive.py <shell.app> <phone> <iOS> <folder for pictures>
   for example: drive.py out/shell.app "iPhone 16 Pro Max" 26.2 out/pictures
 
 The steps are in flows/. What a finger cannot do or see is done here, asked for by flows/do.js.
@@ -77,7 +77,7 @@ def png(width, height):
 
 # ---- what the flows ask for ----
 
-mark = 0
+mark = told = heard = tall = 0
 
 
 def until(what, true, seconds=60):
@@ -110,7 +110,9 @@ def picture(name, wait="0.7"):
 
 
 def home():
+    global tall
     it = seen("home")
+    tall = it["height"]
     screen = picture("screen", "0")
     assert (it["width"] * it["pixels"], it["height"] * it["pixels"]) == screen, f"the page is not as large as the screen, {screen}"
     assert it["top"] >= 20, "the page does not know where the clock is"
@@ -124,14 +126,14 @@ def scrolled():
 def keyboard_up():
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
-    assert it["free"] < it["height"] - 150, "the page does not know about the keyboard"
+    assert it["free"] < tall - 150, "the page does not know about the keyboard"
     assert it["top"] >= it["moved"] and it["end"] <= it["moved"] + it["free"], "the field is out of sight"
 
 
 def keyboard_down():
     it = seen("keyboard down")
     assert it["typed"] == "hello" and it["zoom"] == 1
-    assert it["moved"] == 0 and it["free"] == it["height"], "the page did not come back to its place"
+    assert it["moved"] == 0 and it["free"] == tall, "the page did not come back to its place"
 
 
 def swiped():
@@ -140,13 +142,13 @@ def swiped():
 
 
 def seeked():
-    it = seen("seeked", 240)  # a phone's first video, on a slow Mac
+    it = seen("seeked")
     assert abs(it["at"] / it["of"] - 0.6) < 0.05
     assert any(line["path"] == "/film.mp4" and line.get("range") for line in site.log), "the video was not asked for in parts"
 
 
 def playing():
-    it = seen("playing")
+    it = seen("playing", 240)  # a phone's first video, on a slow Mac
     assert it["inline"] and it["wide"] > 0
 
 
@@ -159,6 +161,7 @@ def uploaded():
     it = until("the upload", lambda: next((line for line in site.log if line["path"].startswith("/file?")), None))
     print("  ", json.dumps(it), flush=True)
     assert it["size"] > 0
+    assert seen("shown")["text"] == "Uploaded"
 
 
 def photos():
@@ -167,7 +170,9 @@ def photos():
 
 
 def photo_saved():
+    global photos_before
     until("one more photo in Photos", lambda: photos() > photos_before)
+    photos_before = photos()
 
 
 def answer(what, expected):
@@ -187,20 +192,23 @@ def app_runs():
 def forget_page():
     """Or the app opens the page it was at, which the phone still has, server or not."""
     simctl("terminate", ID, check=False)
-    shutil.rmtree(app_folder() / "Library/Saved Application State", ignore_errors=True)
+    library = app_folder() / "Library"
+    shutil.rmtree(library / "Saved Application State", ignore_errors=True)
+    (library / "page.plist").unlink(missing_ok=True)
 
 
 def fresh():
     """The app at its first page and the server as it should be, whatever the flow before left behind."""
-    global mark
+    global mark, tall
     forget_page()
     site.stop()
     site.start()
+    site.go.set()
     status(200)
     site.open = True  # also when the flow that pairs did not get that far
     mark = len(site.log)
     launch("-server", "https://localhost:8443")
-    seen("home")
+    tall = seen("home")["height"]
 
 
 def lose_page():
@@ -213,9 +221,46 @@ def lose_page():
 
 
 def end_app(wait):
+    global mark, told
     time.sleep(float(wait))
     [app] = app_runs()
     os.kill(app, signal.SIGKILL)
+    said()
+    mark, told = len(site.log), time.time()
+
+
+def same_page():
+    """After iOS ended the app: the page it was at. How it got there is in what the app says."""
+    said()
+    it = seen("place")
+    assert it["page"] == "/long"
+    print("   how far down the page is again:", it["scrolled"], flush=True)
+
+
+def way_back():
+    """WebKit's part of the note has it, the address alone does not."""
+    try:
+        print("   the way back leads to", seen("came", 15)["page"], flush=True)
+    except AssertionError:
+        print("   the way back is gone", flush=True)
+
+
+def came_home():
+    assert seen("came")["page"] == "/"
+
+
+def hold():
+    global told
+    said()
+    site.go.clear()
+    told = time.time()
+
+
+def late_page():
+    """The server answers after all, after the app has given up."""
+    site.go.set()
+    time.sleep(3)
+    assert "the page begins" not in said(), "the late page was let in"
 
 
 def status(what):
@@ -238,7 +283,7 @@ def change_certificate(to):
 
 
 STEPS = {
-    "fresh": fresh, "swipe_back": lambda: finger.swipe_from_the_left(),
+    "fresh": fresh, "wait": lambda seconds: time.sleep(float(seconds)), "same_page": same_page, "way_back": way_back,
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
@@ -249,7 +294,7 @@ STEPS = {
     "prompt": lambda: answer("prompt", "New name"),
     "server_off": lambda: site.stop(), "server_on": lambda: site.start(),
     "gateway_down": lambda: status(502), "gateway_up": lambda: status(200),
-    "silent": lambda: status("silent"), "talking": lambda: status(200),
+    "came_home": came_home, "hold": hold, "late_page": late_page,
     "went_elsewhere": went_elsewhere, "late_answer": late_answer,
     "strange_certificate": lambda: change_certificate(strange), "own_certificate": lambda: change_certificate(trusted),
 }
@@ -319,48 +364,57 @@ def finger_for_ios_15():
     return {"DEVELOPER_DIR": "/Applications/Xcode_26.6.app/Contents/Developer"}
 
 
-def moments():
-    """When each step of the start happened, counted from the moment the phone was told to start the app."""
-    said = re.findall(r"^moment ([\d.]+) (.*)", (OUT / "moments.txt").read_text(), re.M)
-    print("   the start:", ", ".join(f"{what} {float(at) - told:.2f} s" for at, what in said), flush=True)
+def said():
+    """What the app wrote down since the last time: when, counted from `told`, and what."""
+    global heard
+    lines = re.findall(r"^moment ([\d.]+) (.*)", (app_folder() / "Library/moments.txt").read_text(), re.M)
+    new, heard = lines[heard:], len(lines)
+    for at, what in new:
+        print(f"   the app, {float(at) - told:.2f} s: {what}", flush=True)
+    return [what for _, what in new]
 
 
 def launch(*more):
     run("xcrun", "simctl", "launch", "--terminate-running-process", udid, ID, *more)
 
 
-def by_hand():
-    """What needs no finger."""
+TO_THE_SERVER = ("-server", "https://localhost:8443")
+
+
+def start_as_video():
     global mark, told
-    site.stop()
-    site.start()
-    status(200)
-    site.open = True  # also when the flow that pairs did not get that far
-    here = ("-server", "https://localhost:8443")
-    print("--- The start, as a video", flush=True)
-    simctl("terminate", ID, check=False)
+    fresh()
+    forget_page()
+    said()
     time.sleep(2)
     film = recording("start.mp4")
     time.sleep(1)
     mark, told = len(site.log), time.time()
-    run("xcrun", "simctl", "launch", f"--stderr={(OUT / 'moments.txt').resolve()}", udid, ID, *here)
+    run("xcrun", "simctl", "launch", udid, ID, *TO_THE_SERVER)
     home()
     time.sleep(2)
     stop(film)
-    moments()
+    said()
 
-    print("--- Starts that go wrong", flush=True)
+
+def starts_that_go_wrong():
+    global mark, told
+    fresh()
     for how in "silent", "half", "away", "file":
         status(how)
         forget_page()
-        launch(*here)
+        said()
+        print("  ", how, flush=True)
+        told = time.time()
+        launch(*TO_THE_SERVER)
         picture(f"22-start-{how}", "6")
         if how == "silent":
             picture("22-start-silent-gave-up", "20")
+        said()
     # iOS throws the page away before it has come.
     status("silent")
     forget_page()
-    launch(*here)
+    launch(*TO_THE_SERVER)
     time.sleep(6)
     status(200)
     mark = len(site.log)
@@ -368,7 +422,23 @@ def by_hand():
     home()
     picture("22-start-lost-page")
 
-    print("--- A panic is kept, and the next start shows it", flush=True)
+
+def ended_and_without_webkits_part():
+    fresh()
+    note = app_folder() / "Library/page.plist"
+    run("xcrun", "simctl", "launch", udid, "com.apple.Preferences")
+    until("the app to leave its note", note.exists)
+    end_app(1)
+    kept = plistlib.loads(note.read_bytes())
+    print("   the note:", {name: len(part) if name == "state" else part for name, part in kept.items()}, flush=True)
+    kept.pop("state", None)
+    note.write_bytes(plistlib.dumps(kept | {"address": "https://localhost:8443/long"}))
+    launch(*TO_THE_SERVER)
+    page, how = seen("open")["page"], said()
+    assert page == "/long" and "back to the page, by its address" in how
+
+
+def panic_is_kept():
     launch("-panic")
     until("the app to stop", lambda: not app_runs())
     launch()
@@ -377,19 +447,67 @@ def by_hand():
     assert "asked to" in panicked()
     (app_folder() / "Library/crash.txt").unlink()
 
-    print("--- The icon", flush=True)
+
+def the_icon():
     simctl("terminate", ID, check=False)
     picture("21-home-screen", "3")
 
-    if "offline" in sys.argv:
-        print("--- No internet: this Mac leaves the network, and comes back by itself after a minute", flush=True)
-        card = re.search(r"interface: (\w+)", run("route", "-n", "get", "default"))[1]
-        away = subprocess.Popen(["sudo", "sh", "-c", f"ifconfig {card} down; sleep 60; ifconfig {card} up"])
-        time.sleep(5)
-        launch("-server", "https://example.com")
-        picture("23-no-internet", "35")
-        away.wait()
-        time.sleep(10)
+
+# With this Mac's mouse: what Maestro's finger cannot do.
+
+def long_page():
+    global mark
+    time.sleep(2)
+    finger.tap(0.5, 0.17)  # the first link on Home
+    assert seen("open")["page"] == "/long"
+    time.sleep(1)
+    mark = len(site.log)
+
+
+def swipe_goes_back():
+    fresh()
+    long_page()
+    film = recording("swipe-back.mp4")
+    time.sleep(1)
+    finger.swipe_from_the_left()
+    came_home()
+    time.sleep(1)
+    stop(film)
+
+
+def swiped_away_starts_at_the_first_page():
+    global mark, told
+    fresh()
+    long_page()
+    said()
+    finger.app_switcher()
+    picture("24-app-switcher", "3")
+    for _ in range(4):  # another app may be in the middle
+        finger.swipe_up()
+        time.sleep(2)
+        if not app_runs():
+            break
+    picture("24-swiped-away", "1")
+    assert not app_runs(), "the app is still there"
+    said()
+    mark, told = len(site.log), time.time()
+    launch(*TO_THE_SERVER)
+    time.sleep(6)
+    picture("24-first-page")
+    said()
+    assert seen("came")["page"] == "/"
+
+
+def well(part):
+    """Each part for itself: one run tells everything."""
+    print("---", part.__name__.replace("_", " "), flush=True)
+    try:
+        part()
+        return True
+    except Exception as error:
+        print("   BAD:", f"{type(error).__name__}: {error}", flush=True)
+        picture(f"bad-{part.__name__}")
+        return False
 
 
 OUT.mkdir(parents=True, exist_ok=True)
@@ -445,18 +563,22 @@ try:
     flows = shutil.copytree(HERE / "flows", TMP / "flows")
     last = flows / "12-another-address.yaml"
     last.write_text(last.read_text().replace("61%,25%", ICON))
-    way, edge = {}, "no"
-    if IOS == "15.5":
-        way, edge, finger = finger_for_ios_15(), "yes", mouse.Mouse(udid)
+    way = finger_for_ios_15() if IOS == "15.5" else {}
     film = recording("flows.mp4")
-    good = subprocess.run(["maestro", "--device", udid, "test", "-e", f"EDGE={edge}", "--debug-output", str(OUT / "maestro"), str(flows)],
+    good = subprocess.run(["maestro", "--device", udid, "test", "-e", f"OLD={'yes' if way else 'no'}", "--debug-output", str(OUT / "maestro"), str(flows)],
                           env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": "600000"} | way).returncode == 0
     stop(film)
     assert not panicked(), panicked()
-    by_hand()
+    parts = [start_as_video, starts_that_go_wrong, ended_and_without_webkits_part, panic_is_kept, the_icon]
+    good = all([well(part) for part in parts]) and good
+    if IOS != "27.2":  # Xcode 27 has no window that a mouse could use
+        finger = mouse.Mouse(udid)
+        parts = [swiped_away_starts_at_the_first_page] + [swipe_goes_back] * (IOS == "15.5")
+        good = all([well(part) for part in parts]) and good
 finally:
-    run("xcrun", "simctl", "delete", udid, check=False)
     for folder in pathlib.Path("/Library/Logs/DiagnosticReports"), pathlib.Path.home() / "Library/Logs/DiagnosticReports":
         for note in sorted(folder.glob("*.ips")):
             print("   something crashed on this Mac:", note.name)
-sys.exit(0 if good else "BAD: not every flow went well")
+    shutil.copy(app_folder() / "Library/moments.txt", OUT)
+    run("xcrun", "simctl", "delete", udid, check=False)
+sys.exit(0 if good else "BAD: not everything went well")

@@ -643,6 +643,7 @@ impl WebScreen {
     }
 
     fn cover(&self, sign: &str, title: &str, text: &str) {
+        moment(title);
         self.uncover();
         let mtm = self.mtm();
         let Some(view) = self.view() else { return };

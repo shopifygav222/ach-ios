@@ -4,6 +4,7 @@ appId: io.github.shopifygav222.shell
 - pressKey: Home
 # Press and hold the icon. drive.py puts in where it is on each phone. Maestro's own way holds it for so
 # long that iOS wants to move the icon.
+- runScript: { file: do.js, env: { DO: "wait/2" } }
 - swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
 - extendedWaitUntil: { visible: "Change server address", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/12-icon-menu" } }
@@ -14,6 +15,7 @@ appId: io.github.shopifygav222.shell
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }
 # "Cancel" while a slow server has not answered yet: its answer changes nothing.
 - pressKey: Home
+- runScript: { file: do.js, env: { DO: "wait/2" } }
 - swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
 - tapOn: "Change server address"
 - extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
@@ -30,6 +32,7 @@ appId: io.github.shopifygav222.shell
 - extendedWaitUntil: { visible: "Home", timeout: 60000 }
 # The same when the app is not running.
 - stopApp
+- runScript: { file: do.js, env: { DO: "wait/2" } }
 - swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
 - tapOn: "Change server address"
 - extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }

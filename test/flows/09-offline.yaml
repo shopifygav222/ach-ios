@@ -34,18 +34,26 @@ appId: io.github.shopifygav222.shell
 - tapOn: "Try again"
 - extendedWaitUntil: { visible: "Nothing here scrolls.", timeout: 60000 }
 - runFlow: parts/back.yaml
-# It takes the question and never answers. The page before stays until the app gives up.
-- runScript: { file: do.js, env: { DO: "silent" } }
-- tapOn: "Fixed page"
+# It takes the question and does not answer. The page before stays until the app gives up, and is still as
+# it was. When the answer then comes after all, it changes nothing.
+- tapOn: "Form"
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- tapOn: "Last field"
+- inputText: "hello"
+- tapOn: "Done"
+- runScript: { file: do.js, env: { DO: "hold" } }
+- tapOn: "Onward"
 - runScript: { file: do.js, env: { DO: "picture/09-silent/4" } }
-- assertVisible: "Home"
-- extendedWaitUntil: { visible: "The server does not answer", timeout: 90000 }
+- assertVisible: "Onward"
+- extendedWaitUntil: { visible: "The server does not answer", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/09-silent-gave-up" } }
-- runScript: { file: do.js, env: { DO: "talking" } }
+- runScript: { file: do.js, env: { DO: "late_page" } }
+- assertVisible: "The server does not answer"
 - tapOn: "Go back"
-- assertVisible: "Home"
+- assertVisible: "hello"
+- runScript: { file: do.js, env: { DO: "picture/09-silent-back" } }
 - runScript: { file: do.js, env: { DO: "gateway_down" } }
-- tapOn: "Long page"
+- tapOn: "Onward"
 - extendedWaitUntil: { visible: "The server is not running", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/09-not-running" } }
 - runScript: { file: do.js, env: { DO: "gateway_up" } }

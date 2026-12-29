@@ -24,6 +24,8 @@ SCRIPT = """
   const report = (what, more) => fetch('/seen', { method: 'POST', body: JSON.stringify({ what, page: location.pathname, ...more }) });
   const size = () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, zoom: visualViewport.scale,
     moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY });
+  addEventListener('pageshow', () => report('came'));
+  // The whole screen: with a second keyboard, `innerHeight` is only what the keyboard leaves of it.
   const watch = (field) => {
     const more = () => ({ ...size(), typed: field.value, top: field.getBoundingClientRect().top,
       end: field.getBoundingClientRect().bottom });
@@ -31,7 +33,7 @@ SCRIPT = """
     const tell = (what, up) => {
       const began = performance.now();
       (function look() {
-        const there = visualViewport.height < innerHeight - 150;
+        const there = visualViewport.height < screen.height - 150;
         if (there !== up && performance.now() - began < 8000) return setTimeout(look, 50);
         setTimeout(() => report(what, more()), 700);
       })();
@@ -81,14 +83,17 @@ LONG = """<h1>Long page</h1>
   addEventListener('scroll', () => { clearTimeout(wait); wait = setTimeout(() => report('scrolled', size()), 300); });
   watch(field);
   report('open', size());
+  setTimeout(() => report('place', size()), 1500);
 </script>"""
 
 FORM = """<h1>Form</h1><p style="height: calc(100vh - 180px)">The field is at the very end of the page.</p>
+<a href="/long">Onward</a>
 <input id="field" placeholder="Last field" aria-label="Last field">
 <script>watch(field)</script>"""
 
 PICTURES = """<h1>Pictures</h1>
-<img src="/picture.png" alt="Loose picture" style="width:100%;height:200px;object-fit:cover">
+<a href="/long">Text link</a>
+<img src="/picture.png" alt="Loose picture" style="width:100%;height:140px;object-fit:cover">
 <button><img src="/picture.png" alt="Picture in a button" style="width:100%;height:120px;object-fit:cover"></button>
 <a href="/picture.png"><img src="/picture.png" alt="Picture in a link" style="width:100%;height:120px;object-fit:cover"></a>"""
 
@@ -102,12 +107,16 @@ FIXED = """<style>body { height: 100dvh; overflow: hidden; border: 2px solid #e0
 </script>"""
 
 VIDEO = """<h1>Video</h1>
-<video id="film" src="/film.mp4" playsinline muted controls style="width:100%;height:240px;background:#000"></video>
+<video id="film" src="/film.mp4" playsinline muted controls loop style="width:100%;height:240px;background:#000"></video>
+<button onclick="film.play()">Start the film</button>
 <button onclick="film.webkitEnterFullscreen()">Full screen</button>
 <script>
-  film.addEventListener('loadedmetadata', () => { film.currentTime = film.duration * 0.6; });
-  film.addEventListener('seeked', () => { report('seeked', { at: film.currentTime, of: film.duration }); film.play(); }, { once: true });
-  film.addEventListener('playing', () => report('playing', { wide: film.videoWidth, inline: !film.webkitDisplayingFullscreen }), { once: true });
+  // Not before it plays: until then WebKit has nothing yet that could jump, and never comes to an end of it.
+  film.addEventListener('playing', () => {
+    report('playing', { wide: film.videoWidth, inline: !film.webkitDisplayingFullscreen });
+    film.currentTime = film.duration * 0.6;
+  }, { once: true });
+  film.addEventListener('seeked', () => report('seeked', { at: film.currentTime, of: film.duration }), { once: true });
   film.addEventListener('webkitbeginfullscreen', () => report('full screen'));
   film.addEventListener('webkitendfullscreen', () => setTimeout(() => report('back in the page', size()), 1200));
 </script>"""
@@ -119,6 +128,7 @@ UPLOAD = """<h1>Upload</h1>
   document.querySelector('input').addEventListener('change', async (e) => {
     for (const file of e.target.files) await fetch('/file?' + encodeURIComponent(file.name), { method: 'POST', body: file });
     result.textContent = 'Uploaded';
+    report('shown', { text: result.textContent });
   });
 </script>"""
 
@@ -214,14 +224,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(401, page(PAIRING, plain=True))
         if self.path in PAGES:
             if self.path == "/slow":
-                time.sleep(6)
+                time.sleep(12)
             return self.answer(200, page(PAGES[self.path] + (BACK if self.path != "/" else "")))
         if self.path == "/picture.png":
             return self.answer(200, owner.picture, "image/png")
         if self.path == "/film.mp4":
             return self.part_of(owner.film, "video/mp4")
         if self.path == "/big.bin":
-            return self.slowly(60)
+            return self.slowly(120)
         self.answer(404, b'{"error":"not here"}', "application/json")
 
     def do_POST(self):

@@ -1,9 +1,9 @@
-"""The Mac's mouse as a finger on the simulated phone's window: for a swipe that comes from beyond the
-edge of the screen, as a real one does. Maestro's finger begins on the screen, and no app takes that for
-a swipe back.
+"""The Mac's mouse as a finger on the simulated phone's window: for the app switcher, and for a swipe that
+comes from beyond the edge of the screen, as a real one does. Maestro's finger begins on the screen, and
+no app takes that for a swipe back. While Maestro is there, the mouse's does nothing either.
 
-Works on iOS 15.5. On iOS 26.2 such a swipe does not arrive, or without the phone's mark "from the edge",
-and Safari does not go back either. Xcode 27 has no such window.
+The swipe back works on iOS 15.5. On iOS 26.2 it does not arrive, or without the phone's mark "from the
+edge", and Safari does not go back either. Xcode 27 has no such window.
 """
 import ctypes
 import os
@@ -34,8 +34,6 @@ class Mouse:
     def __init__(self, udid):
         # With the phone's frame around it: without it, the screen's edge is the window's, and moves that.
         subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ShowChrome", "-bool", "true"], check=True)
-        # Or the phone takes this Mac's keyboard for its own and shows none.
-        subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"], check=True)
         app = pathlib.Path(os.environ["DEVELOPER_DIR"]) / "Applications/Simulator.app"
         subprocess.run(["open", "-a", app, "--args", "-CurrentDeviceUDID", udid], check=True)
         for _ in range(60):
@@ -68,13 +66,30 @@ class Mouse:
             self.mac.CGEventSetIntegerValueField(event, 1, 1)  # one click
         self.mac.CGEventPost(0, event)
 
-    def swipe_from_the_left(self):
-        self.find_screen()  # the phone may have been turned since
-        start, end, y, steps = -0.01, 0.8, 0.7, 24
-        self.event(MOVED, start, y)
+    def tap(self, x, y):
+        self.event(MOVED, x, y)
         time.sleep(0.2)
-        self.event(DOWN, start, y)
+        self.event(DOWN, x, y)
+        time.sleep(0.08)
+        self.event(UP, x, y)
+
+    def drag(self, start, end, steps):
+        self.event(MOVED, 0.5, start[1])
+        time.sleep(0.1)
+        self.event(MOVED, *start)
+        time.sleep(0.2)
+        self.event(DOWN, *start)
+        time.sleep(0.03)
         for step in range(1, steps + 1):
+            self.event(DRAGGED, *(a + (b - a) * step / steps for a, b in zip(start, end)))
             time.sleep(1 / 60)
-            self.event(DRAGGED, start + (end - start) * step / steps, y)
-        self.event(UP, end, y)
+        self.event(UP, *end)
+
+    def swipe_from_the_left(self):
+        self.drag((-0.01, 0.7), (0.8, 0.7), 24)
+
+    def app_switcher(self):
+        ask('click menu item "App Switcher" of menu "Device" of menu bar 1')
+
+    def swipe_up(self):
+        self.drag((0.5, 0.6), (0.5, 0.05), 12)

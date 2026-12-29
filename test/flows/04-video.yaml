@@ -2,8 +2,9 @@ appId: io.github.shopifygav222.shell
 ---
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Video"
-- runScript: { file: do.js, env: { DO: "seeked" } }
+- tapOn: "Start the film"
 - runScript: { file: do.js, env: { DO: "playing" } }
+- runScript: { file: do.js, env: { DO: "seeked" } }
 - runScript: { file: do.js, env: { DO: "picture/04-video" } }
 - tapOn: "Full screen"
 - runScript: { file: do.js, env: { DO: "full_screen" } }

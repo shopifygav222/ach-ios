@@ -1,0 +1,6 @@
+# "Save Image" in the sheet, by its place where Maestro does not know it (see close-sheet.yaml).
+appId: io.github.shopifygav222.shell
+---
+- runFlow: { when: { true: "${OLD == 'yes'}" }, commands: [ tapOn: "Save Image" ] }
+- runFlow: { when: { true: "${OLD != 'yes'}" }, commands: [ tapOn: { point: "39%,89%" } ] }
+- tapOn: { text: "Allow|OK", optional: true }

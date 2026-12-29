@@ -1,8 +1,12 @@
 appId: io.github.shopifygav222.shell
 ---
 - runScript: { file: do.js, env: { DO: "fresh" } }
-# Press and hold a picture: iOS itself offers to save it.
 - tapOn: "Pictures"
+# Press and hold a link: nothing.
+- longPressOn: "Text link"
+- runScript: { file: do.js, env: { DO: "picture/06-hold-text-link/1" } }
+- assertNotVisible: "Open.*|Copy.*|Share.*|Add to Reading List"
+# Press and hold a picture: iOS itself offers to save it.
 - longPressOn: "Loose picture"
 - extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-hold-picture/1" } }
@@ -11,18 +15,22 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-button/1" } }
 - tapOn: { point: "4%,92%" }
 - longPressOn: "Picture in a link"
+- extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-link/1" } }
+- assertNotVisible: "Open.*|Copy Link|Add to Reading List|Hide preview|localhost"
+- tapOn: "(Save|Add) to Photos"
+- tapOn: { text: "Allow|OK", optional: true }
+- runScript: { file: do.js, env: { DO: "photo_saved" } }
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Saving"
 - tapOn: "Save picture"
 - runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save Image" } }
 - runScript: { file: do.js, env: { DO: "picture/06-sheet/1" } }
-- tapOn: "Save Image"
-- tapOn: { text: "Allow|OK", optional: true }
+- runFlow: parts/save-image.yaml
 - runScript: { file: do.js, env: { DO: "photo_saved" } }
 - extendedWaitUntil: { visible: "Save text", timeout: 60000 }
 - tapOn: "Save text"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save to Files" } }
+- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Copy|Save to Files" } }
 - runScript: { file: do.js, env: { DO: "picture/06-text/1" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save from a new window"
@@ -32,14 +40,17 @@ appId: io.github.shopifygav222.shell
 - runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save Image" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save project"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save to Files" } }
+- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Copy|Save to Files" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save missing file"
 - extendedWaitUntil: { visible: "The download did not finish", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-missing" } }
 - tapOn: "OK"
 - tapOn: "Save big file"
+# It takes a minute. The app gives up on a page after 20 seconds, but not on this.
 - runScript: { file: do.js, env: { DO: "picture/06-big/2" } }
+- runScript: { file: do.js, env: { DO: "wait/22" } }
+- assertVisible: "Downloading"
 - tapOn: "Cancel"
 - assertVisible: "Save big file"
 - assertNotVisible: "Downloading"

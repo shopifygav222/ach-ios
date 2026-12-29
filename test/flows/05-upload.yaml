@@ -8,6 +8,9 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "picture/05-photos/3" } }
 - tapOn: { text: "Photo, .*|Photo", index: 0 }
 - tapOn: "Add|Done"
-- extendedWaitUntil: { visible: "Uploaded", timeout: 60000 }
+# The page itself says when it shows it, and the picture is for the eye: on iOS 26.2 Maestro once did not
+# see the page for minutes after this, though it stood on the screen. So the way back is by its place too.
 - runScript: { file: do.js, env: { DO: "uploaded" } }
-- runFlow: parts/back.yaml
+- runScript: { file: do.js, env: { DO: "picture/05-uploaded" } }
+- tapOn: { point: "83%,8.5%" }
+- runScript: { file: do.js, env: { DO: "came_home" } }

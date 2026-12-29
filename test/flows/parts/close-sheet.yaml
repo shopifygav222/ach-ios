@@ -1,6 +1,7 @@
-# Away with the sheet: with its cross, or else with a pull down.
+# Away with the sheet: with its cross on iOS 15, else with a tap above it. On newer ones Maestro takes a
+# thing in the sheet to be as far from the top of the screen as it is from the top of the sheet.
 appId: io.github.shopifygav222.shell
 ---
-- tapOn: { text: "Close", optional: true }
-- runFlow: { when: { visible: "Save Image|Save to Files" }, commands: [ swipe: { start: "50%,55%", end: "50%,98%", duration: 50 } ] }
-- extendedWaitUntil: { notVisible: "Save Image|Save to Files", timeout: 30000 }
+- runFlow: { when: { true: "${OLD == 'yes'}" }, commands: [ tapOn: "Close" ] }
+- runFlow: { when: { true: "${OLD != 'yes'}" }, commands: [ tapOn: { point: "30%,12%" } ] }
+- extendedWaitUntil: { notVisible: "Copy|Save Image|Save to Files", timeout: 30000 }

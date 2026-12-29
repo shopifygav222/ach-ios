@@ -3,10 +3,13 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Long page"
 - extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
-# iOS ends the whole app in the background: it opens where it was, with the way back.
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "scrolled" } }
+# iOS ends the whole app in the background: it opens where it was.
 - pressKey: Home
 - runScript: { file: do.js, env: { DO: "end_app/3" } }
 - launchApp: { stopApp: false }
-- extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "same_page" } }
 - runScript: { file: do.js, env: { DO: "picture/11-same-page" } }
-- runFlow: parts/back.yaml
+- tapOn: "Way back"
+- runScript: { file: do.js, env: { DO: "way_back" } }
