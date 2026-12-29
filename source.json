@@ -1,0 +1,39 @@
+{
+  "name": "gApps-tbd",
+  "identifier": "io.github.shopifygav222.shell.source",
+  "iconURL": "https://raw.githubusercontent.com/shopifygav222/ach-ios/main/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "website": "https://github.com/shopifygav222/ach-ios",
+  "apps": [
+    {
+      "name": "gApps-tbd",
+      "bundleIdentifier": "io.github.shopifygav222.shell",
+      "developerName": "shopifygav222",
+      "subtitle": "Test releases",
+      "localizedDescription": "Opens your own server, full screen.",
+      "iconURL": "https://raw.githubusercontent.com/shopifygav222/ach-ios/main/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "tintColor": "#e0b058",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "0.1.1",
+          "buildVersion": "1",
+          "minOSVersion": "15.0",
+          "size": 498393,
+          "sha256": "25d22c4102477c748ae8b4ef6947a5915690f302a70ffd8a6a5860462b48b119",
+          "date": "2026-12-29T14:19:22Z",
+          "localizedDescription": "The very first build. It only proves that installing works: it opens and shows \"No server\". The real app comes as an update.",
+          "downloadURL": "https://github.com/shopifygav222/ach-ios/releases/download/v0.1.1/app.ipa"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "To take a photo or a video for an upload.",
+          "NSMicrophoneUsageDescription": "To record sound with a video for an upload.",
+          "NSPhotoLibraryAddUsageDescription": "To save pictures and videos to Photos."
+        }
+      }
+    }
+  ],
+  "news": []
+}
