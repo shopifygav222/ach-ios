@@ -26,15 +26,18 @@ PAGE = """<!doctype html>
 </style>
 <div id="safe"><h1>Test page</h1><pre id="facts"></pre></div>
 <script>
-  // A little later: the phone tells a new page about its clock and home bar after the first frame.
-  setTimeout(() => {
+  // The phone tells a new page about its clock and home bar only after the first frame.
+  const began = performance.now();
+  (function measure() {
   const box = document.getElementById('safe').getBoundingClientRect();
-  const facts = { width: innerWidth, height: innerHeight, pixels: devicePixelRatio, top: box.top,
+  const waited = Math.round(performance.now() - began);
+  if (!box.top && waited < 5000) return setTimeout(measure, 5);
+  const facts = { waited, width: innerWidth, height: innerHeight, pixels: devicePixelRatio, top: box.top,
     bottom: innerHeight - box.bottom, dark: matchMedia('(prefers-color-scheme: dark)').matches,
     secure: isSecureContext, browser: navigator.userAgent };
   document.getElementById('facts').textContent = JSON.stringify(facts, null, 1);
   fetch('/seen', { method: 'POST', body: JSON.stringify(facts) });
-  }, 500);
+  })();
 </script>
 </html>
 """

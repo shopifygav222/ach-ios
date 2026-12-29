@@ -42,12 +42,19 @@ start() { xcrun simctl launch --terminate-running-process "$udid" "$id" "$@"; }
 running() { xcrun simctl spawn "$udid" launchctl list | grep -F "UIKitApplication:$id"; }
 until_true() { for _ in $(seq 60); do if "$@"; then return 0; fi; sleep 1; done; echo "BAD: gave up waiting for: $*"; return 1; }
 
+seen() { [ "$(grep -cs '"/seen"' "$out/server.log")" = "$1" ]; }
+
 echo "--- The page opens"
-xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/start.mp4" 2> /dev/null &
-video=$!
+start -server https://localhost:8443/ # the very first start after the installation is slow
+until_true seen 1 || { picture 0-failed; exit 1; }
+xcrun simctl terminate "$udid" "$id"
 sleep 2
+xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/start.mp4" 2> "$tmp/video" &
+video=$!
+until_true grep -q "Recording started" "$tmp/video"
+sleep 1
 start -server https://localhost:8443/
-until_true grep -qs '"/seen"' "$out/server.log" || { picture 0-failed; exit 1; }
+until_true seen 2
 sleep 2
 kill -INT $video && wait $video || true
 picture 1-page
