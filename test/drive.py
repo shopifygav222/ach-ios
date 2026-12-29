@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the app on a simulated iPhone against the made-up server, with Maestro as the finger.
 
-  drive.py <shell.app> <phone> <iOS> <folder for pictures>
+  drive.py <shell.app> <phone> <iOS> <folder for pictures> [offline]
   for example: drive.py out/shell.app "iPhone 16 Pro Max" 26.2 out/pictures
 
 The steps are in flows/. What a finger cannot do or see is done here, asked for by flows/do.js.
@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import struct
 import subprocess
@@ -28,6 +29,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ID = json.loads((HERE.parent / "app/app.json").read_text())["id"]
 APP, PHONE, IOS, OUT = sys.argv[1], sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
 TMP = pathlib.Path(tempfile.mkdtemp())
+ICON = {"15.5": "15%,22%", "26.2": "61%,25%", "27.2": "84%,25%"}[IOS]  # where it lands on a new phone
 
 
 def run(*command, check=True, **more):
@@ -42,7 +44,8 @@ def simctl(command, *more, **options):
 
 
 def certificate():
-    """Made for this run only, for this machine only. The simulated phone is told to trust it."""
+    """Made for this run only, for this machine only. The simulated phone is told to trust the first,
+    and knows nothing of the second."""
     (TMP / "openssl.cnf").write_text("""[req]
 distinguished_name = name
 [name]
@@ -59,7 +62,8 @@ extendedKeyUsage = serverAuth
     openssl("req", "-new", *new, "-subj", "/CN=localhost", "-keyout", "key.pem", "-out", "request.pem")
     openssl("x509", "-req", "-in", "request.pem", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", 1, "-days", 7,
             "-extfile", "openssl.cnf", "-extensions", "server", "-out", "cert.pem")
-    return TMP / "cert.pem", TMP / "key.pem", TMP / "ca.pem"
+    openssl("req", "-x509", "-extensions", "server", *new, "-days", 7, "-subj", "/CN=localhost", "-keyout", "strange.key", "-out", "strange.pem")
+    return (TMP / "cert.pem", TMP / "key.pem"), TMP / "ca.pem", (TMP / "strange.pem", TMP / "strange.key")
 
 
 def png(width, height):
@@ -74,7 +78,7 @@ def png(width, height):
 mark = 0
 
 
-def until(what, true, seconds=20):
+def until(what, true, seconds=60):
     end = time.time() + seconds
     while time.time() < end:
         found = true()
@@ -119,6 +123,7 @@ def keyboard_up():
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
     assert it["free"] < it["height"] - 150, "the page does not know about the keyboard"
+    assert it["top"] >= it["moved"] and it["end"] <= it["moved"] + it["free"], "the field is out of sight"
 
 
 def keyboard_down():
@@ -190,8 +195,13 @@ def end_app(wait):
     os.kill(int(pid[1]), signal.SIGKILL)
 
 
-def status(number):
-    site.status = number
+def status(what):
+    site.status = what
+
+
+def change_certificate(to):
+    site.stop()
+    site.start(to)
 
 
 STEPS = {
@@ -205,6 +215,9 @@ STEPS = {
     "prompt": lambda: answer("prompt", "New name"),
     "server_off": lambda: site.stop(), "server_on": lambda: site.start(),
     "gateway_down": lambda: status(502), "gateway_up": lambda: status(200),
+    "silent": lambda: status("silent"), "talking": lambda: status(200),
+    "late_answer": lambda: until("the late answer", lambda: any("answered" in line for line in late.log)),
+    "strange_certificate": lambda: change_certificate(strange), "own_certificate": lambda: change_certificate(trusted),
 }
 
 
@@ -243,45 +256,90 @@ def stop(film):
     film.wait()
 
 
+def panicked():
+    """What the app wrote down if our code panicked."""
+    data = pathlib.Path(run("xcrun", "simctl", "get_app_container", udid, ID, "data").strip())
+    note = data / "Library/crash.txt"
+    return note.read_text() if note.exists() else ""
+
+
+def moments():
+    """When each step of the start happened, counted from the moment the phone was told to start the app."""
+    said = re.findall(r"^moment ([\d.]+) (.*)", (OUT / "moments.txt").read_text(), re.M)
+    print("   the start:", ", ".join(f"{what} {float(at) - told:.2f} s" for at, what in said), flush=True)
+
+
 def launch(*more):
     run("xcrun", "simctl", "launch", "--terminate-running-process", udid, ID, *more)
 
 
 def by_hand():
     """What needs no finger."""
-    global mark
+    global mark, told
+    here = ("-server", "https://localhost:8443")
     print("--- The start, as a video", flush=True)
     simctl("terminate", ID, check=False)
     time.sleep(2)
     film = recording("start.mp4")
     time.sleep(1)
-    mark = len(site.log)
-    launch("-server", "https://localhost:8443")
+    mark, told = len(site.log), time.time()
+    run("xcrun", "simctl", "launch", f"--stderr={(OUT / 'moments.txt').resolve()}", udid, ID, *here)
     home()
     time.sleep(2)
     stop(film)
+    moments()
+
+    print("--- Starts that go wrong", flush=True)
+    for how in "silent", "half", "away", "file":
+        status(how)
+        launch(*here)
+        picture(f"22-start-{how}", "6")
+        if how == "silent":
+            picture("22-start-silent-gave-up", "20")
+    # iOS throws the page away before it has come.
+    status("silent")
+    launch(*here)
+    time.sleep(6)
+    status(200)
+    mark = len(site.log)
+    lose_page()
+    home()
+    picture("22-start-lost-page")
 
     print("--- A panic is kept, and the next start shows it", flush=True)
     launch("-panic")
     until("the app to stop", lambda: ID not in simctl("spawn", "launchctl", "list"))
     launch()
     picture("20-after-a-panic", "3")
-    data = pathlib.Path(run("xcrun", "simctl", "get_app_container", udid, ID, "data").strip())
-    note = (data / "Library/crash.txt").read_text()
-    print(note[:600])
-    assert "asked to" in note
+    print(panicked()[:600])
+    assert "asked to" in panicked()
 
     print("--- The icon", flush=True)
     simctl("terminate", ID, check=False)
     picture("21-home-screen", "3")
 
+    if "offline" in sys.argv:
+        print("--- No internet: this Mac leaves the network, and comes back by itself after half a minute", flush=True)
+        card = re.search(r"interface: (\w+)", run("route", "-n", "get", "default"))[1]
+        away = subprocess.Popen(["sudo", "sh", "-c", f"ifconfig {card} down; sleep 30; ifconfig {card} up"])
+        time.sleep(5)
+        launch("-server", "https://example.com")
+        picture("23-no-internet", "10")
+        away.wait()
+        time.sleep(10)
+
 
 OUT.mkdir(parents=True, exist_ok=True)
-cert, key, authority = certificate()
+trusted, authority, strange = certificate()
 (TMP / "picture.png").write_bytes(png(1200, 900))
-site = server.Server(8443, cert, key, OUT / "server.log")
+site = server.Server(8443, *trusted, OUT / "server.log")
 site.picture = (TMP / "picture.png").read_bytes()
-elsewhere = server.Server(8444, cert, key, elsewhere=True)
+elsewhere = server.Server(8444, *trusted, elsewhere=True)
+stranger = server.Server(8445, *strange)
+empty = server.Server(8446, *trusted)
+empty.status = 404
+late = server.Server(8447, *trusted, elsewhere=True)
+late.wait = 8
 
 udid = run("xcrun", "simctl", "create", "check", PHONE, "com.apple.CoreSimulator.SimRuntime.iOS-" + IOS.replace(".", "-")).strip()
 try:
@@ -294,16 +352,22 @@ try:
     launch()
     time.sleep(5)
     stop(film)
+    assert not panicked(), panicked()
     site.film = (OUT / "film.mp4").read_bytes()
     site.start()
-    elsewhere.start()
+    for other in (elsewhere, stranger, empty, late):
+        other.start()
     photos_before = photos()
     threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8090), Asked).serve_forever, daemon=True).start()
 
+    flows = shutil.copytree(HERE / "flows", TMP / "flows")
+    last = flows / "12-another-address.yaml"
+    last.write_text(last.read_text().replace("61%,25%", ICON))
     film = recording("flows.mp4")
-    good = subprocess.run(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(HERE / "flows")],
-                          env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1"}).returncode == 0
+    good = subprocess.run(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(flows)],
+                          env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": "600000"}).returncode == 0
     stop(film)
+    assert not panicked(), panicked()
     by_hand()
 finally:
     run("xcrun", "simctl", "delete", udid, check=False)

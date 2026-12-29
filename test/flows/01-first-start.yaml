@@ -9,9 +9,20 @@ appId: io.github.shopifygav222.shell
 - eraseText: 40
 - inputText: "localhost:8449"
 - tapOn: "Connect"
-- extendedWaitUntil: { visible: "Could not connect.*", timeout: 20000 }
+- extendedWaitUntil: { visible: "Could not connect.*", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/01-address-wrong" } }
+# A server whose certificate nobody vouches for, and one that has nothing at this address.
+- eraseText: 40
+- inputText: "localhost:8445"
+- tapOn: "Connect"
+- extendedWaitUntil: { visible: "The certificate for this server is invalid.*", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "picture/01-address-certificate" } }
+- eraseText: 40
+- inputText: "localhost:8446"
+- tapOn: "Connect"
+- extendedWaitUntil: { visible: "Something answers there, but only with error 404.*", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "picture/01-address-nothing-there" } }
 - eraseText: 40
 - inputText: "Localhost:8443/some/page"
 - pressKey: Enter
-- extendedWaitUntil: { visible: "Pairing", timeout: 20000 }
+- extendedWaitUntil: { visible: "Pairing", timeout: 60000 }

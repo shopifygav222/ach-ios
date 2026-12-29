@@ -25,14 +25,27 @@ SCRIPT = """
   const report = (what, more) => fetch('/seen', { method: 'POST', body: JSON.stringify({ what, page: location.pathname, ...more }) });
   const size = () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, zoom: visualViewport.scale,
     moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY });
+  const watch = (field) => {
+    const more = () => ({ ...size(), typed: field.value, top: field.getBoundingClientRect().top,
+      end: field.getBoundingClientRect().bottom });
+    field.addEventListener('focus', () => setTimeout(() => report('keyboard up', more()), 1200));
+    field.addEventListener('blur', () => setTimeout(() => report('keyboard down', more()), 1200));
+  };
 """
 
-PAIRING = """<h1>Pairing</h1><p>Which code does the computer show?</p>
-<form method="post" action="/pair"><input name="code" placeholder="Code" aria-label="Code" inputmode="numeric"><button>Pair</button></form>"""
+# In the shape of the real one: everything in the middle of the screen, and it says nothing about the
+# clock and the home bar.
+PAIRING = """<style>
+  body { min-height: 100vh; margin: 0; padding: 16px 0; box-sizing: border-box; display: grid;
+    place-content: center; justify-items: center; }
+  form { width: min(420px, 100vw - 40px); } input { height: 48px; }
+</style>
+<form method="post" action="/pair"><h1>Pairing</h1><p>Which code does the computer show?</p>
+<input name="code" placeholder="Code" aria-label="Code" inputmode="numeric"><button>Pair</button></form>"""
 
 HOME = """<h1>Home</h1>
 <a href="/long">Long page</a><a href="/fixed">Fixed page</a><a href="/video">Video</a><a href="/upload">Upload</a>
-<a href="/save">Saving</a><a href="/questions">Questions</a><a href="/slow">Slow page</a>
+<a href="/save">Saving</a><a href="/form">Form</a><a href="/pictures">Pictures</a><a href="/questions">Questions</a><a href="/slow">Slow page</a>
 <a href="https://localhost:8444/" target="_blank" rel="noopener">Elsewhere</a>
 <script>
   const probe = document.createElement('div');
@@ -58,10 +71,18 @@ LONG = """<h1>Long page</h1>
   for (let i = 1; i <= 60; i++) lines.insertAdjacentHTML('beforeend', `<p>Line ${i}</p>`);
   let wait = 0;
   addEventListener('scroll', () => { clearTimeout(wait); wait = setTimeout(() => report('scrolled', size()), 300); });
-  field.addEventListener('focus', () => setTimeout(() => report('keyboard up', size()), 1200));
-  field.addEventListener('blur', () => setTimeout(() => report('keyboard down', { ...size(), typed: field.value }), 1200));
+  watch(field);
   report('open', size());
 </script>"""
+
+FORM = """<h1>Form</h1><p style="height: calc(100vh - 180px)">The field is at the very end of the page.</p>
+<input id="field" placeholder="Last field" aria-label="Last field">
+<script>watch(field)</script>"""
+
+PICTURES = """<h1>Pictures</h1>
+<img src="/picture.png" alt="Loose picture" style="width:100%;height:200px;object-fit:cover">
+<button><img src="/picture.png" alt="Picture in a button" style="width:100%;height:120px;object-fit:cover"></button>
+<a href="/picture.png"><img src="/picture.png" alt="Picture in a link" style="width:100%;height:120px;object-fit:cover"></a>"""
 
 FIXED = """<style>body { height: 100dvh; overflow: hidden; border: 2px solid #e0b058; border-radius: 55px; }</style>
 <h1>Fixed page</h1><p>Nothing here scrolls.</p>
@@ -119,6 +140,7 @@ QUESTIONS = """<h1>Questions</h1>
 <button onclick="report('prompt', { answer: prompt('What is its name?', 'Old name') })">Let me type</button>"""
 
 PAGES = {"/": HOME, "/long": LONG, "/fixed": FIXED, "/video": VIDEO, "/upload": UPLOAD, "/save": SAVE,
+         "/form": FORM, "/pictures": PICTURES,
          "/questions": QUESTIONS, "/slow": "<h1>Slow page</h1>"}
 
 
@@ -158,10 +180,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         owner = self.server.owner
         self.keep(range=self.headers.get("Range"))
+        time.sleep(owner.wait)
+        if owner.status == "silent":
+            return time.sleep(100)
+        if owner.status == "half":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            self.wfile.write(page("<h1>Half a page</h1>").removesuffix(b"</html>"))
+            return time.sleep(100)
+        if owner.status == "away":
+            return self.answer(302, Location="https://localhost:8444/")
+        if owner.status == "file":
+            return self.answer(200, b"PK\x05\x06" + bytes(18), "application/zip")
         if owner.status != 200:
-            return self.answer(owner.status, b"<h1>Bad gateway</h1>")
+            return self.answer(owner.status, b"<h1>No page</h1>")
         if owner.elsewhere:
-            return self.answer(200, page("<h1>Another website</h1>"))
+            self.answer(200, page("<h1>Another website</h1>"))
+            return self.keep(answered=True)
         if not self.known():
             return self.answer(401, page(PAIRING, plain=True))
         if self.path in PAGES:
@@ -228,18 +265,19 @@ class Server:
     def __init__(self, port, cert, key, log=None, elsewhere=False):
         self.port, self.cert, self.key, self.elsewhere = port, cert, key, elsewhere
         self.picture = self.film = b""
-        self.log, self.file, self.status, self.running = [], log and open(log, "a"), 200, None
+        self.log, self.file, self.running = [], log and open(log, "a"), None
+        self.status, self.wait = 200, 0
 
     def keep(self, **what):
         self.log.append(what)
         if self.file:
             print(json.dumps(what), file=self.file, flush=True)
 
-    def start(self):
+    def start(self, certificate=None):
         self.running = Quiet(("127.0.0.1", self.port), Handler)
         self.running.owner = self
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(self.cert, self.key)
+        context.load_cert_chain(*(certificate or (self.cert, self.key)))
         # The greeting of each connection happens in its own thread: a slow one does not hold up the others.
         self.running.socket = context.wrap_socket(self.running.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=self.running.serve_forever, daemon=True).start()

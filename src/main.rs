@@ -5,10 +5,13 @@ mod address;
 mod crash;
 mod dialog;
 mod download;
+mod names;
 mod scene;
 mod screen;
 mod site;
 mod web;
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
@@ -36,7 +39,16 @@ define_class!(
     }
 );
 
+/// For the checks: when each step of the start happened. The real app says nothing.
+fn moment(what: &str) {
+    if cfg!(debug_assertions) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        eprintln!("moment {:.3} {what}", now.as_secs_f64());
+    }
+}
+
 fn main() {
+    moment("the program runs");
     crash::keep_notes();
     let mtm = MainThreadMarker::new().expect("main runs on the main thread");
     // iOS looks this class up by the name in Info.plist; asking for it here makes it known.

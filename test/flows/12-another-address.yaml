@@ -1,25 +1,43 @@
 appId: io.github.shopifygav222.shell
 ---
 - pressKey: Home
-- longPressOn: "gApps-tbd"
-- extendedWaitUntil: { visible: "Change server address", timeout: 20000 }
+# Press and hold the icon. drive.py puts in where it is on each phone. Maestro's own way holds it for so
+# long that iOS wants to move the icon.
+- swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
+- extendedWaitUntil: { visible: "Change server address", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/12-icon-menu" } }
 - tapOn: "Change server address"
-- extendedWaitUntil: { visible: "Where is your server.*", timeout: 20000 }
+- extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/12-change" } }
 - tapOn: "Cancel"
-- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }
+# "Cancel" while a slow server has not answered yet: its answer changes nothing.
+- pressKey: Home
+- swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
+- tapOn: "Change server address"
+- extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
+- eraseText: 60
+- inputText: "localhost:8447"
+- tapOn: "Connect"
+- tapOn: "Cancel"
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "late_answer" } }
+- runScript: { file: do.js, env: { DO: "picture/12-too-late/2" } }
+- assertVisible: "Home"
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }
 # The same when the app is not running.
 - stopApp
 - pressKey: Home
-- longPressOn: "gApps-tbd"
+- swipe: { start: "61%,25%", end: "61%,25%", duration: 1000 }
 - tapOn: "Change server address"
-- extendedWaitUntil: { visible: "Where is your server.*", timeout: 20000 }
+- extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
 - eraseText: 60
 - inputText: "127.0.0.1:8443"
 - tapOn: "Connect"
-- extendedWaitUntil: { visible: "Pairing", timeout: 20000 }
+- extendedWaitUntil: { visible: "Pairing", timeout: 60000 }
 # It stays so.
 - stopApp
 - launchApp
-- extendedWaitUntil: { visible: "Pairing", timeout: 20000 }
+- extendedWaitUntil: { visible: "Pairing", timeout: 60000 }

@@ -14,8 +14,9 @@ use objc2::{
 };
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{
-    NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString, NSURL,
-    NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorNotConnectedToInternet, NSURLRequest,
+    NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString, NSTimer, NSURL,
+    NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
+    NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed, NSURLRequest,
     NSURLRequestCachePolicy, ns_string,
 };
 use objc2_ui_kit::{
@@ -36,6 +37,7 @@ use crate::{
     address,
     dialog::{self, Answer},
     download::Downloads,
+    moment,
     screen::{ACCENT, BACKGROUND, Place, Screen, busy, button, column, heading, paragraph},
     site::Site,
 };
@@ -162,14 +164,19 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn arrived(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
+            moment("the page begins");
             self.ivars().arrived.set(true);
             self.hide_wheel();
             self.uncover();
-        }
-
-        #[unsafe(method(webView:didFinishNavigation:))]
-        fn finished(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
-            self.open_curtain(); // at the latest, for a page on which page.js cannot run
+            // `ready` (page.js) opens the curtain. But a page can hang half way, and what there is
+            // of it is better than the dark.
+            let this = Weak::new(self);
+            let open = RcBlock::new(move |_| {
+                if let Some(this) = this.load() {
+                    this.open_curtain();
+                }
+            });
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.0, false, &open) };
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -185,7 +192,7 @@ define_class!(
         /// iOS ends the page's own process when memory is short, mostly while the app is away.
         /// What is left is an empty screen.
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
-        fn page_thrown_away(&self, web: &WebView) {
+        fn page_thrown_away(&self, _web: &WebView) {
             self.close_curtain();
             self.ivars().arrived.set(false);
             let before = self.ivars().thrown_away.replace(Some(Instant::now()));
@@ -198,7 +205,7 @@ define_class!(
             } else if UIApplication::sharedApplication(self.mtm()).applicationState()
                 == UIApplicationState::Active
             {
-                web.reload();
+                self.once_more();
             } else {
                 self.ivars().stale.set(true);
             }
@@ -399,6 +406,7 @@ impl WebScreen {
     }
 
     fn load(&self, url: &NSURL) {
+        moment("a page is asked for");
         self.web().load(&NSURLRequest::requestWithURL_cachePolicy_timeoutInterval(
             url,
             NSURLRequestCachePolicy::UseProtocolCachePolicy,
@@ -418,7 +426,14 @@ impl WebScreen {
         }
         let Some(url) = request.URL() else { return WKNavigationActionPolicy::Cancel };
         if !self.is_ours(&url) {
-            self.open_outside(&url);
+            self.hide_wheel(); // when it was one of ours that led there
+            if self.ivars().arrived.get() {
+                self.open_outside(&url);
+            } else {
+                let to = url.host().unwrap_or_default();
+                let text = format!("It sends the app on to {to}. Does this Wi-Fi want you to sign in first?");
+                self.cover("arrow.triangle.turn.up.right.circle", "The server leads somewhere else", &text);
+            }
             return WKNavigationActionPolicy::Cancel;
         }
         // What was sent with a form is not sent twice: "Try again" then goes back to the page before.
@@ -472,15 +487,30 @@ impl WebScreen {
 
     fn went_wrong(&self, error: &NSError) {
         self.hide_wheel();
-        // Everything else is no failure: we said no ourselves, or it became a download, or the next
-        // page was asked for before this one came.
-        if &*error.domain() != unsafe { NSURLErrorDomain } || error.code() == NSURLErrorCancelled {
+        if &*error.domain() != unsafe { NSURLErrorDomain } {
+            // No failure: we said no ourselves, or it became a download. If we have just said why, that
+            // stays. Else the page before is shown again. At the start there is none.
+            let said =
+                self.ivars().again.borrow().as_ref().is_some_and(|again| again.isUserInteractionEnabled());
+            if !said && self.ivars().arrived.get() {
+                self.uncover();
+            } else if !said {
+                self.cover("doc", "There is no page at this address", "The server sent something else.");
+            }
             return;
         }
-        if error.code() == NSURLErrorNotConnectedToInternet {
+        if error.code() == NSURLErrorCancelled {
+            return; // the next page was asked for before this one came
+        }
+        let why = error.localizedDescription().to_string();
+        let code = error.code();
+        if code == NSURLErrorNotConnectedToInternet {
             self.cover("wifi.slash", "No internet connection", "Check Wi-Fi or mobile data.");
+        } else if (NSURLErrorClientCertificateRequired..=NSURLErrorSecureConnectionFailed).contains(&code) {
+            // Its certificate is out of date, for another name, or from nobody the iPhone trusts.
+            self.cover("lock.slash", "The connection is not safe", &why);
         } else {
-            self.cover("wifi.slash", "The server does not answer", &error.localizedDescription().to_string());
+            self.cover("wifi.slash", "The server does not answer", &why);
         }
     }
 
@@ -554,8 +584,19 @@ impl WebScreen {
         }
     }
 
+    /// For a page that iOS threw away. If that happened before it had come, there is nothing to
+    /// load again, and WebKit then does nothing.
+    fn once_more(&self) {
+        if self.web().reload().is_none() {
+            self.try_again();
+        }
+    }
+
     /// Hides the first page until it stands still. The next ones know from the start where they are.
     fn close_curtain(&self) {
+        if let Some(old) = self.ivars().curtain.take() {
+            old.removeFromSuperview();
+        }
         let Some(view) = self.view() else { return };
         let curtain = UIView::initWithFrame(UIView::alloc(self.mtm()), view.bounds());
         curtain.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
@@ -566,6 +607,7 @@ impl WebScreen {
 
     fn open_curtain(&self) {
         let Some(curtain) = self.ivars().curtain.take() else { return };
+        moment("the page is shown");
         let (fading, gone) = (curtain.clone(), curtain);
         UIView::animateWithDuration_animations_completion(
             0.15,
@@ -616,7 +658,7 @@ impl WebScreen {
     /// The app is in front again.
     pub fn came_back(&self) {
         if self.ivars().stale.take() {
-            self.web().reload();
+            self.once_more();
         } else if self.ivars().cover.borrow().is_some() {
             self.try_again();
         }

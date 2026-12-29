@@ -5,7 +5,10 @@ use std::rc::Rc;
 use block2::RcBlock;
 use objc2::{
     MainThreadMarker, MainThreadOnly, Message,
+    ffi::objc_msgSend,
     rc::{Retained, Weak},
+    runtime::Sel,
+    sel,
 };
 use objc2_foundation::{
     NSArray, NSData, NSError, NSHTTPURLResponse, NSOperationQueue, NSString, NSURL, NSURLResponse,
@@ -15,7 +18,7 @@ use objc2_ui_kit::{
     NSLayoutConstraint, NSObjectUIAccessibility, UIBarButtonItem, UIBarButtonSystemItem, UIButton, UIColor,
     UIControlEvents, UIFont, UIFontTextStyleBody, UIKeyboardType, UILabel, UINavigationController,
     UIReturnKeyType, UITextAutocapitalizationType, UITextAutocorrectionType, UITextBorderStyle, UITextField,
-    UITextFieldViewMode, UITextInputTraits, UITextSpellCheckingType, UIViewController,
+    UITextFieldViewMode, UITextSpellCheckingType, UIViewController,
 };
 
 use crate::{
@@ -46,11 +49,11 @@ pub fn screen(
     let field = UITextField::new(mtm);
     field.setText(now.map(|site| NSString::from_str(site.as_str())).as_deref());
     field.setPlaceholder(Some(ns_string!("https://example.com")));
-    field.setKeyboardType(UIKeyboardType::URL);
-    field.setAutocapitalizationType(UITextAutocapitalizationType::None);
-    field.setAutocorrectionType(UITextAutocorrectionType::No);
-    field.setSpellCheckingType(UITextSpellCheckingType::No);
-    field.setReturnKeyType(UIReturnKeyType::Go);
+    keyboard(&field, sel!(setKeyboardType:), UIKeyboardType::URL.0);
+    keyboard(&field, sel!(setAutocapitalizationType:), UITextAutocapitalizationType::None.0);
+    keyboard(&field, sel!(setAutocorrectionType:), UITextAutocorrectionType::No.0);
+    keyboard(&field, sel!(setSpellCheckingType:), UITextSpellCheckingType::No.0);
+    keyboard(&field, sel!(setReturnKeyType:), UIReturnKeyType::Go.0);
     field.setClearButtonMode(UITextFieldViewMode::WhileEditing);
     field.setBorderStyle(UITextBorderStyle::RoundedRect);
     field.setBackgroundColor(Some(&PANEL.ui()));
@@ -63,7 +66,7 @@ pub fn screen(
     unsafe { trouble.setTextColor(Some(&UIColor::systemRedColor())) };
     trouble.setHidden(true);
 
-    let (from, done) = (Weak::from_retained(&field), Rc::new(done));
+    let (from, here, done) = (Weak::from_retained(&field), Weak::from_retained(&screen), Rc::new(done));
     let connect = {
         let trouble = trouble.clone();
         move |button: &UIButton| {
@@ -72,7 +75,7 @@ pub fn screen(
                 Err(text) => say(&trouble, text),
                 Ok(site) => {
                     trouble.setHidden(true);
-                    try_it(&site, button, &trouble, done.clone());
+                    try_it(&site, button, &trouble, here.clone(), done.clone());
                 }
             }
         }
@@ -102,6 +105,14 @@ pub fn screen(
     column(&view, parts, Place::Top, mtm);
     NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&[high]), mtm);
     (screen, field)
+}
+
+/// Says what the keyboard for a field is like. A text field does not have these calls itself, it hands
+/// them on, and `objc2`'s own functions for them panic in the checks because they look for them there.
+fn keyboard(field: &UITextField, what: Sel, value: isize) {
+    type Send = unsafe extern "C-unwind" fn(&UITextField, Sel, isize);
+    let send = objc_msgSend as unsafe extern "C-unwind" fn();
+    unsafe { std::mem::transmute::<unsafe extern "C-unwind" fn(), Send>(send)(field, what, value) }
 }
 
 /// The same screen over the one that is there, with a way to leave everything as it is.
@@ -146,14 +157,31 @@ fn say(label: &UILabel, text: &str) {
     label.setHidden(false);
 }
 
+/// Whether somebody still looks at this screen: not after "Cancel", nor while it goes away.
+fn is_open(screen: &Weak<Screen>) -> bool {
+    screen.load().is_some_and(|screen| {
+        let leaving = screen.navigationController().is_some_and(|sheet| sheet.isBeingDismissed());
+        !leaving && screen.view().is_some_and(|view| view.window().is_some())
+    })
+}
+
 /// Asks the server for its first page. Any page will do, also one that asks who you are.
-fn try_it(site: &Site, button: &UIButton, trouble: &Retained<UILabel>, done: Rc<impl Fn(Site) + 'static>) {
+fn try_it(
+    site: &Site,
+    button: &UIButton,
+    trouble: &Retained<UILabel>,
+    screen: Weak<Screen>,
+    done: Rc<impl Fn(Site) + 'static>,
+) {
     let Some(url) = NSURL::URLWithString(&NSString::from_str(site.as_str())) else {
         return say(trouble, "That does not look like a web address.");
     };
     busy(button, true);
     let (button, trouble) = (button.retain(), trouble.clone());
     let answered = RcBlock::new(move |_: *mut NSData, answer: *mut NSURLResponse, error: *mut NSError| {
+        if !is_open(&screen) {
+            return; // the answer comes too late, everything stays as it was
+        }
         busy(&button, false);
         if let Some(error) = unsafe { error.as_ref() } {
             return say(&trouble, &error.localizedDescription().to_string());

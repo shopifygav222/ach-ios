@@ -27,6 +27,7 @@ use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 
 use crate::{
     dialog,
+    names::file_name,
     screen::{ACCENT, PANEL, button, paragraph},
     web::WebScreen,
 };
@@ -133,7 +134,7 @@ impl Downloads {
         self.ivars().count.set(count);
         let folder = folder().join(count.to_string());
         fs::create_dir_all(&folder).ok()?;
-        Some(folder.join(name))
+        Some(folder.join(file_name(name)))
     }
 
     fn done_with(&self, download: &WKDownload) -> Option<Running> {

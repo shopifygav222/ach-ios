@@ -45,8 +45,8 @@ jobs:
         run: |
           rustup toolchain install $RUST --profile minimal --component clippy,rustfmt --target aarch64-apple-ios,aarch64-apple-ios-sim
           rustup default $RUST
-      - name: Reading an address
-        run: rustc --edition 2024 --test src/site.rs -o ../site && ../site
+      - name: Addresses and names of files
+        run: for part in site names; do rustc --edition 2024 --test src/$part.rs -o ../$part && ../$part; done
       - run: cargo fmt --check
       - name: Compile for the iPhone and the simulator, without linking
         run: |
@@ -113,7 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: owner, phone: iPhone 16 Pro Max, ios: "26.2", on: macos-26, xcode: Xcode_26.3 }
+          - { name: owner, phone: iPhone 16 Pro Max, ios: "26.2", on: macos-26, xcode: Xcode_26.3, also: offline }
           - { name: newest, phone: iPhone 16 Pro Max, ios: "27.2", on: xcode-27 }
           # The oldest iOS that the smallest iPhone in use can have. GitHub's Macs do not carry it.
           - { name: small, phone: iPhone SE (3rd generation), ios: "15.5", on: macos-26, xcode: Xcode_26.3 }
@@ -142,12 +142,13 @@ jobs:
       - name: Use it
         run: |
           tar -xf out/simulator.tar -C out
-          test/drive.py out/shell.app "${{ matrix.phone }}" ${{ matrix.ios }} out/pictures
+          test/drive.py out/shell.app "${{ matrix.phone }}" ${{ matrix.ios }} out/pictures ${{ matrix.also }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pictures-${{ matrix.name }}
           path: out/pictures
+          include-hidden-files: true # what Maestro saw
           retention-days: 14
 
   start:

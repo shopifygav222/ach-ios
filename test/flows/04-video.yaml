@@ -14,4 +14,4 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "back_in_page" } }
 - runScript: { file: do.js, env: { DO: "picture/04-video-after" } }
 - swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
-- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }

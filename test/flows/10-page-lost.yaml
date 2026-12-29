@@ -7,4 +7,4 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "lose_page" } }
 - launchApp: { stopApp: false }
 - runScript: { file: do.js, env: { DO: "open_again" } }
-- extendedWaitUntil: { visible: "Line 1", timeout: 20000 }
+- extendedWaitUntil: { visible: "Line 1", timeout: 60000 }

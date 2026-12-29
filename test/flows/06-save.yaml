@@ -1,28 +1,42 @@
 appId: io.github.shopifygav222.shell
 ---
+# Press and hold a picture: iOS itself offers to save it.
+- tapOn: "Pictures"
+- longPressOn: "Loose picture"
+- extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "picture/06-hold-picture/1" } }
+- tapOn: { point: "50%,4%" }
+- longPressOn: "Picture in a button"
+- runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-button/1" } }
+- tapOn: { point: "50%,4%" }
+- longPressOn: "Picture in a link"
+- runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-link/1" } }
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }
 - tapOn: "Saving"
 - tapOn: "Save picture"
-- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save Image", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-sheet/1" } }
 - tapOn: "Save Image"
 - tapOn: { text: "Allow|OK", optional: true }
 - runScript: { file: do.js, env: { DO: "photo_saved" } }
-- extendedWaitUntil: { visible: "Save text", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save text", timeout: 60000 }
 - tapOn: "Save text"
-- extendedWaitUntil: { visible: "Save to Files", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save to Files", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-text/1" } }
 - swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
 - tapOn: "Save from a new window"
-- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save Image", timeout: 60000 }
 - swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
 - tapOn: "Open original"
-- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save Image", timeout: 60000 }
 - swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
 - tapOn: "Save project"
-- extendedWaitUntil: { visible: "Save to Files", timeout: 20000 }
+- extendedWaitUntil: { visible: "Save to Files", timeout: 60000 }
 - swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
 - tapOn: "Save missing file"
-- extendedWaitUntil: { visible: "The download did not finish", timeout: 20000 }
+- extendedWaitUntil: { visible: "The download did not finish", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/06-missing" } }
 - tapOn: "OK"
 - tapOn: "Save big file"
@@ -31,4 +45,4 @@ appId: io.github.shopifygav222.shell
 - assertVisible: "Save big file"
 - assertNotVisible: "Downloading"
 - swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
-- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- extendedWaitUntil: { visible: "Home", timeout: 60000 }

@@ -13,7 +13,7 @@ use objc2_ui_kit::{
     UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 
-use crate::{address, crash, screen::BACKGROUND, web::WebScreen};
+use crate::{address, crash, moment, screen::BACKGROUND, web::WebScreen};
 
 define_class!(
     /// Named in Info.plist (`UISceneDelegateClassName`).
@@ -55,6 +55,7 @@ define_class!(
             } else {
                 first_screen(&window, state, change, mtm);
             }
+            moment("its window is there");
         }
 
         #[unsafe(method(sceneDidBecomeActive:))]
