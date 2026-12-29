@@ -38,12 +38,16 @@ HOME = """<h1>Home</h1>
   const probe = document.createElement('div');
   probe.style.cssText = 'position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom)';
   document.body.append(probe);
-  setTimeout(() => {
+  // The phone tells a new page about its clock and home bar only after the first frame.
+  const began = performance.now();
+  (function measure() {
   const box = probe.getBoundingClientRect();
-  report('home', { ...size(), top: box.top, bottom: innerHeight - box.bottom, secure: isSecureContext,
+  const waited = Math.round(performance.now() - began);
+  if (!box.top && waited < 5000) return setTimeout(measure, 5);
+  report('home', { waited, ...size(), top: box.top, bottom: innerHeight - box.bottom, secure: isSecureContext,
     dark: matchMedia('(prefers-color-scheme: dark)').matches, standalone: matchMedia('(display-mode: standalone)').matches,
     haptic: navigator.vibrate(14) && navigator.vibrate([18, 60, 30]), browser: navigator.userAgent });
-  }, 500);
+  })();
 </script>"""
 
 LONG = """<h1>Long page</h1>
