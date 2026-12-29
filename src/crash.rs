@@ -6,7 +6,13 @@
 
 use std::{backtrace::Backtrace, fs, panic, path::PathBuf, sync::OnceLock};
 
-use objc2_foundation::NSHomeDirectory;
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_foundation::{NSHomeDirectory, NSString};
+use objc2_ui_kit::{
+    UIContentSizeCategoryAdjusting, UIEdgeInsets, UIFont, UIFontTextStyleBody, UIPasteboard, UITextView,
+};
+
+use crate::screen::{PANEL, Place, Screen, TEXT, button, column, heading, relabel};
 
 static NOTE: OnceLock<PathBuf> = OnceLock::new();
 
@@ -26,13 +32,39 @@ pub fn keep_notes() {
     }));
 }
 
-/// The note of an earlier start, if there is one. It stays until `forget`.
+/// The note of an earlier start, if there is one. It stays until it was shown and "Continue" tapped.
 pub fn note() -> Option<String> {
     fs::read_to_string(NOTE.get()?).ok()
 }
 
-pub fn forget() {
-    if let Some(path) = NOTE.get() {
-        let _ = fs::remove_file(path);
-    }
+pub fn screen(note: String, go_on: impl Fn() + 'static, mtm: MainThreadMarker) -> Retained<Screen> {
+    let (screen, view) = Screen::new(mtm);
+    let text = NSString::from_str(&note);
+    let body = UITextView::new(mtm);
+    body.setText(Some(&text));
+    body.setEditable(false);
+    body.setAdjustsFontForContentSizeCategory(true);
+    body.setFont(Some(&UIFont::preferredFontForTextStyle(unsafe { UIFontTextStyleBody })));
+    body.setTextColor(Some(&TEXT.ui()));
+    body.setBackgroundColor(Some(&PANEL.ui()));
+    body.setTextContainerInset(UIEdgeInsets { top: 16.0, left: 12.0, bottom: 16.0, right: 12.0 });
+
+    let copy = move |button: &_| {
+        unsafe { UIPasteboard::generalPasteboard().setString(Some(&text)) };
+        relabel(button, "Copied");
+    };
+    let go_on = move |_: &_| {
+        if let Some(path) = NOTE.get() {
+            let _ = fs::remove_file(path);
+        }
+        go_on();
+    };
+    let parts = vec![
+        heading("The app stopped by itself last time", mtm).into_super(),
+        body.into_super().into_super(),
+        button("Copy", false, copy, mtm).into_super().into_super(),
+        button("Continue", true, go_on, mtm).into_super().into_super(),
+    ];
+    column(&view, parts, Place::Fill, mtm);
+    screen
 }

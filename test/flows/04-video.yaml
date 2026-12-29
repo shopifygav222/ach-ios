@@ -1,0 +1,17 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Video"
+- runScript: { file: do.js, env: { DO: "seeked" } }
+- runScript: { file: do.js, env: { DO: "playing" } }
+- runScript: { file: do.js, env: { DO: "picture/04-video" } }
+- tapOn: "Full screen"
+- runScript: { file: do.js, env: { DO: "full_screen" } }
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "picture/04-video-turned/2" } }
+- setOrientation: PORTRAIT
+- runScript: { file: do.js, env: { DO: "picture/04-video-full/2" } }
+- tapOn: { text: "Close|Done", optional: true }
+- runScript: { file: do.js, env: { DO: "back_in_page" } }
+- runScript: { file: do.js, env: { DO: "picture/04-video-after" } }
+- swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }

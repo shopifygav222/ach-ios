@@ -1,10 +1,13 @@
 //! An iPhone app around one web page: a full-screen web view that opens the server it is told to.
 //! Nothing about that server is in here; the address lives on the phone.
 
+mod address;
 mod crash;
-mod notice;
+mod dialog;
+mod download;
 mod scene;
 mod screen;
+mod site;
 mod web;
 
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};

@@ -1,80 +1,246 @@
-#!/usr/bin/env python3
-"""A small made-up server for the checks: https, on this machine only.
-
-  server.py <port> <cert.pem> <key.pem> <log>
-
-The page tells the server what it sees of the phone; every request and report is a line in the log.
+"""A small made-up server for the checks: https, on this machine only, with pages that do what
+the real ones do. Every request and every report from a page is kept in `Server.log`.
 """
+import hashlib
 import http.server
 import json
+import re
 import ssl
-import sys
+import threading
+import time
 
-PAGE = """<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Test page</title>
-<style>
+STYLE = """
   :root { color-scheme: dark; }
-  html, body { height: 100%; margin: 0; background: #141413; color: #eeeae3; font: 17px -apple-system; }
-  /* The frame runs along the edge of the screen, the box along the part that nothing covers. */
-  body { box-sizing: border-box; border: 2px solid #e0b058; border-radius: 55px; }
-  #safe { position: fixed; border: 1px dashed #a29d94; padding: 12px; overflow: hidden;
-    top: env(safe-area-inset-top); right: env(safe-area-inset-right);
-    bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); }
-</style>
-<div id="safe"><h1>Test page</h1><pre id="facts"></pre></div>
-<script>
-  // A little later: the phone tells a new page about its clock and home bar after the first frame.
-  setTimeout(() => {
-  const box = document.getElementById('safe').getBoundingClientRect();
-  const facts = { width: innerWidth, height: innerHeight, pixels: devicePixelRatio, top: box.top,
-    bottom: innerHeight - box.bottom, dark: matchMedia('(prefers-color-scheme: dark)').matches,
-    secure: isSecureContext, browser: navigator.userAgent };
-  document.getElementById('facts').textContent = JSON.stringify(facts, null, 1);
-  fetch('/seen', { method: 'POST', body: JSON.stringify(facts) });
-  }, 500);
-</script>
-</html>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #141413; color: #eeeae3; font: 17px -apple-system;
+    padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); }
+  h1 { font-size: 24px; }
+  a, button { display: block; width: 100%; margin: 10px 0; padding: 12px; border: 0; border-radius: 10px;
+    background: #2a2824; color: #e0b058; font: inherit; text-align: center; text-decoration: none; }
+  input { width: 100%; padding: 12px; border: 1px solid #55524b; border-radius: 10px; background: #1e1d1b;
+    color: inherit; font-size: 14px; }
 """
+
+SCRIPT = """
+  const report = (what, more) => fetch('/seen', { method: 'POST', body: JSON.stringify({ what, page: location.pathname, ...more }) });
+  const size = () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, zoom: visualViewport.scale,
+    moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY });
+"""
+
+PAIRING = """<h1>Pairing</h1><p>Which code does the computer show?</p>
+<form method="post" action="/pair"><input name="code" placeholder="Code" aria-label="Code" inputmode="numeric"><button>Pair</button></form>"""
+
+HOME = """<h1>Home</h1>
+<a href="/long">Long page</a><a href="/fixed">Fixed page</a><a href="/video">Video</a><a href="/upload">Upload</a>
+<a href="/save">Saving</a><a href="/questions">Questions</a><a href="/slow">Slow page</a>
+<a href="https://localhost:8444/" target="_blank" rel="noopener">Elsewhere</a>
+<script>
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom)';
+  document.body.append(probe);
+  setTimeout(() => {
+  const box = probe.getBoundingClientRect();
+  report('home', { ...size(), top: box.top, bottom: innerHeight - box.bottom, secure: isSecureContext,
+    dark: matchMedia('(prefers-color-scheme: dark)').matches, standalone: matchMedia('(display-mode: standalone)').matches,
+    haptic: navigator.vibrate(14) && navigator.vibrate([18, 60, 30]), browser: navigator.userAgent });
+  }, 500);
+</script>"""
+
+LONG = """<h1>Long page</h1>
+<div id="lines"></div>
+<div id="bar" style="position:fixed;left:0;right:0;bottom:0;padding:10px 20px calc(env(safe-area-inset-bottom) + 10px);background:#1e1d1b">
+  <input id="field" placeholder="Write something" aria-label="Write something"></div>
+<script>
+  for (let i = 1; i <= 60; i++) lines.insertAdjacentHTML('beforeend', `<p>Line ${i}</p>`);
+  let wait = 0;
+  addEventListener('scroll', () => { clearTimeout(wait); wait = setTimeout(() => report('scrolled', size()), 300); });
+  field.addEventListener('focus', () => setTimeout(() => report('keyboard up', size()), 1200));
+  field.addEventListener('blur', () => setTimeout(() => report('keyboard down', { ...size(), typed: field.value }), 1200));
+  report('open', size());
+</script>"""
+
+FIXED = """<style>body { height: 100dvh; overflow: hidden; border: 2px solid #e0b058; border-radius: 55px; }</style>
+<h1>Fixed page</h1><p>Nothing here scrolls.</p>
+<script>
+  let moves = 0;
+  addEventListener('scroll', () => moves++);
+  visualViewport.addEventListener('scroll', () => moves++);
+  addEventListener('touchend', () => setTimeout(() => report('swiped', { ...size(), moves }), 800));
+</script>"""
+
+VIDEO = """<h1>Video</h1>
+<video id="film" src="/film.mp4" playsinline muted controls style="width:100%;height:240px;background:#000"></video>
+<button onclick="film.webkitEnterFullscreen()">Full screen</button>
+<script>
+  film.addEventListener('loadedmetadata', () => { film.currentTime = film.duration * 0.6; });
+  film.addEventListener('seeked', () => { report('seeked', { at: film.currentTime, of: film.duration }); film.play(); }, { once: true });
+  film.addEventListener('playing', () => report('playing', { wide: film.videoWidth, inline: !film.webkitDisplayingFullscreen }), { once: true });
+  film.addEventListener('webkitbeginfullscreen', () => report('full screen'));
+  film.addEventListener('webkitendfullscreen', () => setTimeout(() => report('back in the page', size()), 1200));
+</script>"""
+
+UPLOAD = """<h1>Upload</h1>
+<input type="file" accept="image/*,video/*" multiple aria-label="Choose a file">
+<p id="result"></p>
+<script>
+  document.querySelector('input').addEventListener('change', async (e) => {
+    for (const file of e.target.files) await fetch('/file?' + encodeURIComponent(file.name), { method: 'POST', body: file });
+    result.textContent = 'Uploaded';
+  });
+</script>"""
+
+SAVE = """<h1>Saving</h1>
+<a href="/picture.png" download="picture.png">Save picture</a>
+<button onclick="blob()">Save text</button>
+<a href="/picture.png" download="new window.png" target="_blank" rel="noopener">Save from a new window</a>
+<button onclick="open('/picture.png', '_blank', 'noopener')">Open original</button>
+<button onclick="hidden.submit()">Save project</button>
+<a href="/big.bin" download>Save big file</a>
+<a href="/gone.png" download>Save missing file</a>
+<form id="hidden" method="post" action="/project" target="frame" style="display:none"><input name="n" value="1"></form>
+<iframe name="frame" style="display:none"></iframe>
+<script>
+  function blob() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['made in the page'], { type: 'text/plain;charset=utf-8' }));
+    a.download = 'notes.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+</script>"""
+
+QUESTIONS = """<h1>Questions</h1>
+<button onclick="alert('Something to know'); report('alert')">Tell me</button>
+<button onclick="report('confirm', { answer: confirm('Delete it?') })">Ask me</button>
+<button onclick="report('prompt', { answer: prompt('What is its name?', 'Old name') })">Let me type</button>"""
+
+PAGES = {"/": HOME, "/long": LONG, "/fixed": FIXED, "/video": VIDEO, "/upload": UPLOAD, "/save": SAVE,
+         "/questions": QUESTIONS, "/slow": "<h1>Slow page</h1>"}
+
+
+def page(body, plain=False):
+    """`plain`: a page that knows nothing of the clock and the home bar."""
+    fit = "" if plain else ", viewport-fit=cover"
+    style = re.sub(r"padding: calc.*;", "", STYLE) if plain else STYLE
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Test</title><meta name="viewport" '
+            f'content="width=device-width, initial-scale=1{fit}"><style>{style}</style>'
+            f"<script>{SCRIPT}</script>{body}</html>").encode()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def note(self, **more):
-        with open(sys.argv[4], "a") as log:
-            log.write(json.dumps({"method": self.command, "path": self.path, **more}) + "\n")
+    protocol_version = "HTTP/1.1"
 
-    def answer(self, status, body=b"", kind="text/html; charset=utf-8"):
+    def parse_request(self):
+        if self.server is not self.server.owner.running:  # switched off: old connections end too
+            self.close_connection = True
+            return False
+        return super().parse_request()
+
+    def keep(self, **more):
+        self.server.owner.keep(method=self.command, path=self.path, **more)
+
+    def answer(self, status, body=b"", kind="text/html; charset=utf-8", **headers):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
         self.end_headers()
         self.wfile.write(body)
 
+    def known(self):
+        return "key=made-up" in self.headers.get("Cookie", "")
+
     def do_GET(self):
-        self.note()
-        if self.path == "/":
-            self.answer(200, PAGE.encode())
-        else:
-            self.answer(404)
+        owner = self.server.owner
+        self.keep(range=self.headers.get("Range"))
+        if owner.status != 200:
+            return self.answer(owner.status, b"<h1>Bad gateway</h1>")
+        if owner.elsewhere:
+            return self.answer(200, page("<h1>Another website</h1>"))
+        if not self.known():
+            return self.answer(401, page(PAIRING, plain=True))
+        if self.path in PAGES:
+            if self.path == "/slow":
+                time.sleep(6)
+            return self.answer(200, page(PAGES[self.path]))
+        if self.path == "/picture.png":
+            return self.answer(200, owner.picture, "image/png")
+        if self.path == "/film.mp4":
+            return self.part_of(owner.film, "video/mp4")
+        if self.path == "/big.bin":
+            return self.slowly(24)
+        self.answer(404, b'{"error":"not here"}', "application/json")
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/pair":
+            self.keep(code=body.decode())
+            return self.answer(303, Location="/", Set_Cookie="key=made-up; Max-Age=31536000; Path=/; HttpOnly; Secure; SameSite=Lax")
+        if not self.known():
+            return self.answer(401)
         if self.path == "/seen":
-            self.note(facts=json.loads(body))
-            self.answer(204)
-        else:
-            self.answer(404)
+            self.keep(**json.loads(body))
+            return self.answer(204)
+        if self.path.startswith("/file?"):
+            self.keep(size=len(body), sha256=hashlib.sha256(body).hexdigest())
+            return self.answer(204)
+        if self.path == "/project":
+            self.keep()
+            return self.answer(200, b"PK\x05\x06" + bytes(18), "application/zip", Content_Disposition='attachment; filename="project.zip"')
+        self.answer(404)
+
+    def part_of(self, data, kind):
+        asked = self.headers.get("Range")
+        if not asked:
+            return self.answer(200, data, kind, Accept_Ranges="bytes")
+        first, _, last = asked.removeprefix("bytes=").partition("-")
+        first, last = int(first), min(int(last or len(data)), len(data) - 1)
+        self.answer(206, data[first:last + 1], kind, Accept_Ranges="bytes", Content_Range=f"bytes {first}-{last}/{len(data)}")
+
+    def slowly(self, parts):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(parts * 100_000))
+        self.end_headers()
+        for _ in range(parts):
+            self.wfile.write(bytes(100_000))
+            time.sleep(0.5)
 
     def log_message(self, *_):
         pass
 
 
-if __name__ == "__main__":
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(sys.argv[2], sys.argv[3])
-    # The greeting of each connection happens in its own thread: a slow one does not hold up the others.
-    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
-    server.serve_forever()
+class Quiet(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, *_):
+        pass  # a phone that hangs up is no error
+
+
+class Server:
+    """`stop` and `start` switch it off and on, as when it cannot be reached."""
+
+    def __init__(self, port, cert, key, log=None, elsewhere=False):
+        self.port, self.cert, self.key, self.elsewhere = port, cert, key, elsewhere
+        self.picture = self.film = b""
+        self.log, self.file, self.status, self.running = [], log and open(log, "a"), 200, None
+
+    def keep(self, **what):
+        self.log.append(what)
+        if self.file:
+            print(json.dumps(what), file=self.file, flush=True)
+
+    def start(self):
+        self.running = Quiet(("127.0.0.1", self.port), Handler)
+        self.running.owner = self
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(self.cert, self.key)
+        # The greeting of each connection happens in its own thread: a slow one does not hold up the others.
+        self.running.socket = context.wrap_socket(self.running.socket, server_side=True, do_handshake_on_connect=False)
+        threading.Thread(target=self.running.serve_forever, daemon=True).start()
+
+    def stop(self):
+        was, self.running = self.running, None
+        was.shutdown()
+        was.server_close()

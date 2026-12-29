@@ -1,1 +1,2 @@
-The very first build. It only proves that installing works: it opens and shows "No server". The real app comes as an update.
+The real app. The first start asks for your server's address, once. Then pair it with a code, like a browser. After that it opens straight into your apps.
+To change the address later: press and hold the app's icon.

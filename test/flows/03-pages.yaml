@@ -1,0 +1,37 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Long page"
+- extendedWaitUntil: { visible: "Line 1", timeout: 20000 }
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "scrolled" } }
+- runScript: { file: do.js, env: { DO: "picture/03-long" } }
+- doubleTapOn: { point: "50%,40%" }
+- tapOn: "Write something"
+- runScript: { file: do.js, env: { DO: "keyboard_up" } }
+- inputText: "hello"
+- runScript: { file: do.js, env: { DO: "picture/03-keyboard" } }
+- tapOn: { point: "50%,25%" }
+- runScript: { file: do.js, env: { DO: "keyboard_down" } }
+- runScript: { file: do.js, env: { DO: "picture/03-keyboard-gone" } }
+# Back, with a swipe from the edge.
+- swipe: { start: "0%,40%", end: "85%,40%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- tapOn: "Fixed page"
+- extendedWaitUntil: { visible: "Nothing here scrolls.", timeout: 20000 }
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "swiped" } }
+- swipe: { start: "50%,30%", end: "50%,80%" }
+- runScript: { file: do.js, env: { DO: "swiped" } }
+- runScript: { file: do.js, env: { DO: "picture/03-fixed" } }
+- swipe: { start: "0%,40%", end: "85%,40%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- tapOn: "Slow page"
+- runScript: { file: do.js, env: { DO: "picture/03-slow/2" } }
+- extendedWaitUntil: { notVisible: "Home", timeout: 20000 }
+- extendedWaitUntil: { visible: "Slow page", timeout: 20000 }
+- swipe: { start: "0%,40%", end: "85%,40%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+# The app itself does not turn.
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "picture/03-turned/2" } }
+- setOrientation: PORTRAIT

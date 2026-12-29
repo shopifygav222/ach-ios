@@ -1,0 +1,16 @@
+flows: ["*"]
+executionOrder:
+  continueOnFailure: true
+  flowsOrder:
+    - 01-first-start
+    - 02-pairing
+    - 03-pages
+    - 04-video
+    - 05-upload
+    - 06-save
+    - 07-questions
+    - 08-elsewhere
+    - 09-offline
+    - 10-page-lost
+    - 11-ended-in-background
+    - 12-another-address

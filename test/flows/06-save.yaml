@@ -1,0 +1,34 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Saving"
+- tapOn: "Save picture"
+- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/06-sheet/1" } }
+- tapOn: "Save Image"
+- tapOn: { text: "Allow|OK", optional: true }
+- runScript: { file: do.js, env: { DO: "photo_saved" } }
+- extendedWaitUntil: { visible: "Save text", timeout: 20000 }
+- tapOn: "Save text"
+- extendedWaitUntil: { visible: "Save to Files", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/06-text/1" } }
+- swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
+- tapOn: "Save from a new window"
+- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
+- tapOn: "Open original"
+- extendedWaitUntil: { visible: "Save Image", timeout: 20000 }
+- swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
+- tapOn: "Save project"
+- extendedWaitUntil: { visible: "Save to Files", timeout: 20000 }
+- swipe: { start: "50%,55%", end: "50%,98%", duration: 200 }
+- tapOn: "Save missing file"
+- extendedWaitUntil: { visible: "The download did not finish", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/06-missing" } }
+- tapOn: "OK"
+- tapOn: "Save big file"
+- runScript: { file: do.js, env: { DO: "picture/06-big/2" } }
+- tapOn: "Cancel"
+- assertVisible: "Save big file"
+- assertNotVisible: "Downloading"
+- swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }

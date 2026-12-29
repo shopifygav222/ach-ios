@@ -1,0 +1,17 @@
+appId: io.github.shopifygav222.shell
+---
+- launchApp
+- assertVisible: "Where is your server.*"
+- runScript: { file: do.js, env: { DO: "picture/01-address" } }
+- inputText: "http://localhost"
+- tapOn: "Connect"
+- assertVisible: "The address has to begin with https://"
+- eraseText: 40
+- inputText: "localhost:8449"
+- tapOn: "Connect"
+- extendedWaitUntil: { visible: "Could not connect.*", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/01-address-wrong" } }
+- eraseText: 40
+- inputText: "Localhost:8443/some/page"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Pairing", timeout: 20000 }

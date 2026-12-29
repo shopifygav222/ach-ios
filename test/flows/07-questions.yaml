@@ -1,0 +1,23 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Questions"
+- tapOn: "Tell me"
+- extendedWaitUntil: { visible: "Something to know", timeout: 20000 }
+- tapOn: "OK"
+- runScript: { file: do.js, env: { DO: "alert" } }
+- tapOn: "Ask me"
+- extendedWaitUntil: { visible: "Delete it.*", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/07-question" } }
+- tapOn: "Cancel"
+- runScript: { file: do.js, env: { DO: "confirm/false" } }
+- tapOn: "Ask me"
+- tapOn: "OK"
+- runScript: { file: do.js, env: { DO: "confirm/true" } }
+- tapOn: "Let me type"
+- eraseText: 20
+- inputText: "New name"
+- runScript: { file: do.js, env: { DO: "picture/07-typing" } }
+- tapOn: "OK"
+- runScript: { file: do.js, env: { DO: "prompt" } }
+- swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }

@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Runs the app on a simulated iPhone against the made-up server, with Maestro as the finger.
+
+  drive.py <shell.app> <phone> <iOS> <folder for pictures>
+  for example: drive.py out/shell.app "iPhone 16 Pro Max" 26.2 out/pictures
+
+The steps are in flows/. What a finger cannot do or see is done here, asked for by flows/do.js.
+"""
+import hashlib
+import http.server
+import json
+import os
+import pathlib
+import re
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import zlib
+
+import server
+
+HERE = pathlib.Path(__file__).resolve().parent
+ID = json.loads((HERE.parent / "app/app.json").read_text())["id"]
+APP, PHONE, IOS, OUT = sys.argv[1], sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
+TMP = pathlib.Path(tempfile.mkdtemp())
+
+
+def run(*command, check=True, **more):
+    return subprocess.run([str(part) for part in command], check=check, capture_output=True, text=True, **more).stdout
+
+
+def simctl(command, *more, **options):
+    return run("xcrun", "simctl", command, udid, *more, **options)
+
+
+def certificate():
+    """Made for this run only, for this machine only. The simulated phone is told to trust it."""
+    (TMP / "openssl.cnf").write_text("""[req]
+distinguished_name = name
+[name]
+[authority]
+basicConstraints = critical, CA:TRUE
+[server]
+subjectAltName = DNS:localhost, IP:127.0.0.1
+extendedKeyUsage = serverAuth
+""")
+    def openssl(*what):
+        run("openssl", *what, cwd=TMP, env=os.environ | {"OPENSSL_CONF": str(TMP / "openssl.cnf")})
+    new = ("-newkey", "rsa:2048", "-nodes")
+    openssl("req", "-x509", "-extensions", "authority", *new, "-days", 7, "-subj", "/CN=Test CA", "-keyout", "ca.key", "-out", "ca.pem")
+    openssl("req", "-new", *new, "-subj", "/CN=localhost", "-keyout", "key.pem", "-out", "request.pem")
+    openssl("x509", "-req", "-in", "request.pem", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", 1, "-days", 7,
+            "-extfile", "openssl.cnf", "-extensions", "server", "-out", "cert.pem")
+    return TMP / "cert.pem", TMP / "key.pem", TMP / "ca.pem"
+
+
+def png(width, height):
+    """A picture that no other is like: a soft slope of colors."""
+    rows = b"".join(b"\0" + bytes(v for x in range(width) for v in (x * 255 // width, y * 255 // height, 120)) for y in range(height))
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+
+
+# ---- what the flows ask for ----
+
+mark = 0
+
+
+def until(what, true, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        found = true()
+        if found:
+            return found
+        time.sleep(0.2)
+    raise AssertionError(f"waited {seconds} seconds for {what}")
+
+
+def seen(what):
+    """The next report of this kind from a page."""
+    def look():
+        global mark
+        for at in range(mark, len(site.log)):
+            if site.log[at].get("what") == what:
+                mark = at + 1
+                return site.log[at]
+    found = until(f"the page to report '{what}'", look)
+    print("  ", json.dumps(found), flush=True)
+    return found
+
+
+def picture(name, wait="0.7"):
+    time.sleep(float(wait))
+    simctl("io", "screenshot", OUT / f"{name}.png")
+    return struct.unpack(">2I", (OUT / f"{name}.png").read_bytes()[16:24])
+
+
+def home():
+    it = seen("home")
+    screen = picture("screen", "0")
+    assert (it["width"] * it["pixels"], it["height"] * it["pixels"]) == screen, f"the page is not as large as the screen, {screen}"
+    assert it["top"] >= 20, "the page does not know where the clock is"
+    assert it["secure"] and it["dark"] and it["haptic"] and it["zoom"] == 1
+
+
+def scrolled():
+    assert seen("scrolled")["scrolled"] > 200
+
+
+def keyboard_up():
+    it = seen("keyboard up")
+    assert it["zoom"] == 1, "the page was enlarged"
+    assert it["free"] < it["height"] - 150, "the page does not know about the keyboard"
+
+
+def keyboard_down():
+    it = seen("keyboard down")
+    assert it["typed"] == "hello" and it["zoom"] == 1
+    assert it["moved"] == 0 and it["free"] == it["height"], "the page did not come back to its place"
+
+
+def swiped():
+    it = seen("swiped")
+    assert it["moves"] == 0 and it["scrolled"] == 0 and it["zoom"] == 1, "a page that has nothing to scroll moved"
+
+
+def seeked():
+    it = seen("seeked")
+    assert abs(it["at"] / it["of"] - 0.6) < 0.05
+    assert any(line["path"] == "/film.mp4" and line.get("range") for line in site.log), "the video was not asked for in parts"
+
+
+def playing():
+    it = seen("playing")
+    assert it["inline"] and it["wide"] > 0
+
+
+def back_in_page():
+    it = seen("back in the page")
+    assert it["width"] < it["height"] and it["moved"] == 0 and it["zoom"] == 1
+
+
+def add_photo():
+    simctl("addmedia", TMP / "picture.png")
+
+
+def uploaded():
+    it = until("the upload", lambda: next((line for line in site.log if line["path"].startswith("/file?")), None))
+    print("  ", json.dumps(it), flush=True)
+    assert it["size"] > 0
+    same = it["sha256"] == hashlib.sha256(site.picture).hexdigest()
+    print("   the very same bytes" if same else "   not the same bytes: iOS made it anew", flush=True)
+
+
+def photos():
+    folder = pathlib.Path(run("xcrun", "simctl", "getenv", udid, "SIMULATOR_SHARED_RESOURCES_DIRECTORY").strip()) / "Media/DCIM"
+    return sum(file.is_file() for file in folder.rglob("*"))
+
+
+def photo_saved():
+    until("one more photo in Photos", lambda: photos() > photos_before + 1)  # the first is `add_photo`
+
+
+def answer(what, expected):
+    assert seen(what)["answer"] == expected
+
+
+def lose_page():
+    """The simulated phone's programs are programs of this Mac."""
+    programs = run("ps", "-axo", "pid=,command=").splitlines()
+    pages = [int(line.split()[0]) for line in programs if "com.apple.WebKit.WebContent" in line and "Simulator" in line]
+    assert pages, "found no page to end"
+    for page in pages:
+        os.kill(page, signal.SIGKILL)
+
+
+def end_app(wait):
+    time.sleep(float(wait))
+    listed = simctl("spawn", "launchctl", "list")
+    pid = re.search(rf"^(\d+)\s.*UIKitApplication:{re.escape(ID)}", listed, re.M)
+    assert pid, "the app is not running"
+    os.kill(int(pid[1]), signal.SIGKILL)
+
+
+def status(number):
+    site.status = number
+
+
+STEPS = {
+    "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
+    "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page, "add_photo": add_photo,
+    "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
+    "full_screen": lambda: seen("full screen"),
+    "open_again": lambda: seen("open"),
+    "alert": lambda: seen("alert"),
+    "confirm": lambda yes: answer("confirm", yes == "true"),
+    "prompt": lambda: answer("prompt", "New name"),
+    "server_off": lambda: site.stop(), "server_on": lambda: site.start(),
+    "gateway_down": lambda: status(502), "gateway_up": lambda: status(200),
+}
+
+
+class Asked(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        name, *more = urllib.parse.unquote(self.path[1:]).split("/")
+        if name == "picture":
+            more = ["/".join(more)] if not re.fullmatch(r"[\d.]+", more[-1]) else ["/".join(more[:-1]), more[-1]]
+        print("do", name, *more, flush=True)
+        try:
+            STEPS[name](*more)
+            status, text = 200, "done"
+        except Exception as error:
+            status, text = 500, f"{type(error).__name__}: {error}"
+            print("   BAD:", text, flush=True)
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(text.encode())))
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+    def log_message(self, *_):
+        pass
+
+
+def recording(name):
+    film = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec", "h264", "--force", str(OUT / name)],
+                            stderr=subprocess.PIPE, text=True)
+    for line in film.stderr:
+        if "Recording started" in line:
+            break
+    return film
+
+
+def stop(film):
+    film.send_signal(signal.SIGINT)
+    film.wait()
+
+
+def launch(*more):
+    simctl("launch", "--terminate-running-process", ID, *more)
+
+
+def by_hand():
+    """What needs no finger."""
+    global mark
+    print("--- The start, as a video", flush=True)
+    simctl("terminate", ID, check=False)
+    time.sleep(2)
+    film = recording("start.mp4")
+    time.sleep(1)
+    mark = len(site.log)
+    launch("-server", "https://localhost:8443")
+    home()
+    time.sleep(2)
+    stop(film)
+
+    print("--- A panic is kept, and the next start shows it", flush=True)
+    launch("-panic")
+    until("the app to stop", lambda: ID not in simctl("spawn", "launchctl", "list"))
+    launch()
+    picture("20-after-a-panic", "3")
+    data = pathlib.Path(run("xcrun", "simctl", "get_app_container", udid, ID, "data").strip())
+    note = (data / "Library/crash.txt").read_text()
+    print(note[:600])
+    assert "asked to" in note
+
+    print("--- The icon", flush=True)
+    simctl("terminate", ID, check=False)
+    picture("21-home-screen", "3")
+
+
+OUT.mkdir(parents=True, exist_ok=True)
+cert, key, authority = certificate()
+(TMP / "picture.png").write_bytes(png(1200, 900))
+site = server.Server(8443, cert, key, OUT / "server.log")
+site.picture = (TMP / "picture.png").read_bytes()
+elsewhere = server.Server(8444, cert, key, elsewhere=True)
+
+udid = run("xcrun", "simctl", "create", "check", PHONE, "com.apple.CoreSimulator.SimRuntime.iOS-" + IOS.replace(".", "-")).strip()
+try:
+    print(f"starting a simulated {PHONE} with iOS {IOS}", flush=True)
+    simctl("boot")
+    simctl("bootstatus", "-b")
+    simctl("keychain", "add-root-cert", authority)
+    film = recording("film.mp4")
+    simctl("install", APP)
+    launch()
+    time.sleep(5)
+    stop(film)
+    site.film = (OUT / "film.mp4").read_bytes()
+    site.start()
+    elsewhere.start()
+    photos_before = photos()
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8090), Asked).serve_forever, daemon=True).start()
+
+    film = recording("flows.mp4")
+    good = subprocess.run(["maestro", "--device", udid, "test", "--debug-output", str(OUT / "maestro"), str(HERE / "flows")],
+                          env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1"}).returncode == 0
+    stop(film)
+    by_hand()
+finally:
+    run("xcrun", "simctl", "delete", udid, check=False)
+sys.exit(0 if good else "BAD: not every flow went well")

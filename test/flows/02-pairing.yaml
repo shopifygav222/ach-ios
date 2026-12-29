@@ -1,0 +1,14 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Code"
+- inputText: "1234"
+- runScript: { file: do.js, env: { DO: "picture/02-pairing" } }
+- tapOn: "Pair"
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "home" } }
+- runScript: { file: do.js, env: { DO: "picture/02-home" } }
+# Swiped away right after pairing: the phone still knows its key.
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "home" } }

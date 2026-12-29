@@ -1,16 +1,17 @@
-# On every push: a quick look on Linux, then on a Mac the app is run on a simulated iPhone and the
-# .ipa for real iPhones is made and examined. release.yml runs all of this and releases that same .ipa.
+# On every push: a quick look on Linux; then a Mac makes the .ipa for real iPhones and examines it;
+# then the same code is used, by a robot finger, on three simulated iPhones.
+# release.yml runs all of this and releases that same .ipa.
 name: checks
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     paths-ignore: ["**.md"]
   workflow_call:
 
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-checks
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   RUST: 1.100.1
@@ -35,10 +36,17 @@ jobs:
           tools/check-private.sh range HEAD
       - name: A release that fails half way can be started again
         run: tools/release.test.sh
+      - name: The robot finger's steps can be read
+        run: |
+          test/maestro.sh "$RUNNER_TEMP"
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          for flow in test/flows/[0-9]*.yaml; do "$RUNNER_TEMP/maestro/bin/maestro" check-syntax "$flow"; done
       - name: Rust
         run: |
           rustup toolchain install $RUST --profile minimal --component clippy,rustfmt --target aarch64-apple-ios,aarch64-apple-ios-sim
           rustup default $RUST
+      - name: Reading an address
+        run: rustc --edition 2024 --test src/site.rs -o ../site && ../site
       - run: cargo fmt --check
       - name: Compile for the iPhone and the simulator, without linking
         run: |
@@ -75,6 +83,7 @@ jobs:
           read -r version build <<< "$(tools/source.py next)"
           tools/bundle.py iphonesimulator target/aarch64-apple-ios-sim/checked/shell "$version" "$build" out/simulator
           tools/bundle.py iphoneos target/aarch64-apple-ios/release/shell "$version" "$build" out/device
+          tar -cf out/simulator.tar -C out/simulator shell.app
       # From here on every check runs, also after one that failed: one run tells everything.
       - name: Will a signer and a real iPhone take the .ipa?
         run: tools/check_ipa.py out/device/app.ipa
@@ -86,17 +95,74 @@ jobs:
       - name: What would Xcode have made of it?
         if: "!cancelled() && steps.made.outcome == 'success'"
         run: test/xcode_compare.py out/device/shell.app
-      - name: Run it, iPhone 16 Pro Max with iOS 26.2
-        if: "!cancelled() && steps.made.outcome == 'success'"
-        run: test/simulator.sh out/simulator/shell.app "iPhone 16 Pro Max" 26.2 out/pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: "!cancelled() && steps.made.outcome == 'success'"
         with:
-          name: pictures
-          path: out/pictures
+          name: simulator
+          path: out/simulator.tar
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ipa
           path: out/device/app.ipa
           retention-days: 14
+
+  phones:
+    needs: iphone
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: owner, phone: iPhone 16 Pro Max, ios: "26.2", on: macos-26, xcode: Xcode_26.3 }
+          - { name: newest, phone: iPhone 16 Pro Max, ios: "27.2", on: xcode-27 }
+          # The oldest iOS that the smallest iPhone in use can have. GitHub's Macs do not carry it.
+          - { name: small, phone: iPhone SE (3rd generation), ios: "15.5", on: macos-26, xcode: Xcode_26.3 }
+    name: ${{ matrix.phone }}, iOS ${{ matrix.ios }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator
+          path: out
+      - name: Which Xcode
+        if: matrix.xcode
+        run: echo "DEVELOPER_DIR=/Applications/${{ matrix.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Fetch iOS ${{ matrix.ios }}
+        if: matrix.ios == '15.5'
+        run: test/fetch_ios.sh 15.5
+      - name: Maestro, the robot finger
+        run: |
+          test/maestro.sh "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
+      - name: Use it
+        run: |
+          tar -xf out/simulator.tar -C out
+          test/drive.py out/shell.app "${{ matrix.phone }}" ${{ matrix.ios }} out/pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.name }}
+          path: out/pictures
+          retention-days: 14
+
+  start:
+    name: No white frame at the start
+    needs: phones
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pictures-*
+          path: out
+      - run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+          test/no_flash.sh out/*/start.mp4

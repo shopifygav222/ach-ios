@@ -1,0 +1,10 @@
+appId: io.github.shopifygav222.shell
+---
+# iOS throws the page away while the app is open, then while it is not.
+- runScript: { file: do.js, env: { DO: "lose_page" } }
+- runScript: { file: do.js, env: { DO: "open_again" } }
+- pressKey: Home
+- runScript: { file: do.js, env: { DO: "lose_page" } }
+- launchApp: { stopApp: false }
+- runScript: { file: do.js, env: { DO: "open_again" } }
+- extendedWaitUntil: { visible: "Line 1", timeout: 20000 }

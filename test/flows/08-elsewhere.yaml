@@ -1,0 +1,7 @@
+appId: io.github.shopifygav222.shell
+---
+- tapOn: "Elsewhere"
+- extendedWaitUntil: { visible: "Another website", timeout: 20000 }
+- runScript: { file: do.js, env: { DO: "picture/08-safari" } }
+- launchApp: { stopApp: false }
+- extendedWaitUntil: { visible: "Home", timeout: 20000 }

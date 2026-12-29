@@ -1,20 +1,43 @@
-//! The web view that fills the screen.
+//! The screen with the server's pages: one web view that stays until the server's address changes.
 
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    time::{Duration, Instant},
+};
+
+use block2::{DynBlock, RcBlock};
 use objc2::{
-    MainThreadMarker, MainThreadOnly, extern_class, extern_methods, msg_send,
-    rc::{Allocated, Retained},
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, extern_class, extern_methods,
+    msg_send,
+    rc::{Allocated, Retained, Weak},
+    runtime::{AnyObject, Bool, ProtocolObject},
 };
 use objc2_core_foundation::CGRect;
-use objc2_foundation::{NSObject, NSURL, NSURLRequest, NSUserDefaults, ns_string};
-use objc2_ui_kit::{
-    UIColor, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView,
-    UIViewAutoresizing, UIWindow,
+use objc2_foundation::{
+    NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol, NSString, NSURL,
+    NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorNotConnectedToInternet, NSURLRequest,
+    NSURLRequestCachePolicy, ns_string,
 };
-use objc2_web_kit::WKWebViewConfiguration;
+use objc2_ui_kit::{
+    NSTextAlignment, UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIApplication,
+    UIApplicationState, UIButton, UIColor, UIFontTextStyleTitle1, UIImage, UIImageSymbolConfiguration,
+    UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UINotificationFeedbackGenerator,
+    UINotificationFeedbackType, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior,
+    UIView, UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
+};
+use objc2_web_kit::{
+    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKScriptMessage,
+    WKScriptMessageHandler, WKUIDelegate, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
+    WKWebViewConfiguration, WKWindowFeatures,
+};
 
 use crate::{
-    notice,
-    screen::{BACKGROUND, Screen},
+    address,
+    dialog::{self, Answer},
+    download::Downloads,
+    screen::{ACCENT, BACKGROUND, Place, Screen, busy, button, column, heading, paragraph},
+    site::Site,
 };
 
 extern_class!(
@@ -23,7 +46,7 @@ extern_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WKWebView"]
-    struct WebView;
+    pub struct WebView;
 );
 
 impl WebView {
@@ -39,50 +62,589 @@ impl WebView {
         #[unsafe(method(scrollView))]
         fn scroll_view(&self) -> Retained<UIScrollView>;
 
-        /// From iOS 15.0.
         #[unsafe(method(setUnderPageBackgroundColor:))]
         fn set_under_page_background(&self, color: Option<&UIColor>);
 
+        #[unsafe(method(setAllowsBackForwardNavigationGestures:))]
+        fn set_swipe_back(&self, on: bool);
+
+        #[unsafe(method(setNavigationDelegate:))]
+        fn set_navigation_delegate(&self, delegate: Option<&ProtocolObject<dyn WKNavigationDelegate>>);
+
+        #[unsafe(method(setUIDelegate:))]
+        fn set_ui_delegate(&self, delegate: Option<&ProtocolObject<dyn WKUIDelegate>>);
+
         #[unsafe(method(loadRequest:))]
-        fn load(&self, request: &NSURLRequest) -> Option<Retained<NSObject>>;
+        fn load(&self, request: &NSURLRequest) -> Option<Retained<WKNavigation>>;
+
+        #[unsafe(method(reload))]
+        fn reload(&self) -> Option<Retained<WKNavigation>>;
+
+        #[unsafe(method(configuration))]
+        fn configuration(&self) -> Retained<WKWebViewConfiguration>;
+
+        #[unsafe(method(URL))]
+        fn url(&self) -> Option<Retained<NSURL>>;
+
+        /// The page, the way there and how far it is scrolled, for `set_state`.
+        #[unsafe(method(interactionState))]
+        fn state(&self) -> Option<Retained<AnyObject>>;
+
+        /// The object must come from `state`.
+        #[unsafe(method(setInteractionState:))]
+        unsafe fn set_state(&self, state: &AnyObject);
     );
 }
 
-/// Shows the server's page, in place of whatever the window showed.
-pub fn open(window: &UIWindow, mtm: MainThreadMarker) {
-    let address = NSUserDefaults::standardUserDefaults().stringForKey(ns_string!("server"));
-    let Some(url) = address.as_deref().and_then(NSURL::URLWithString) else {
-        let text = "This build cannot ask for the server's address yet.";
-        window.setRootViewController(Some(&notice::screen("No server", text, vec![], mtm)));
-        return;
-    };
-
-    let (screen, view) = Screen::new(mtm);
-    let web = web_view(view.bounds(), mtm);
-    view.addSubview(&web);
-    window.setRootViewController(Some(&screen));
-    web.load(&NSURLRequest::requestWithURL(&url));
+pub struct Inner {
+    site: Site,
+    web: OnceCell<Retained<WebView>>,
+    downloads: OnceCell<Retained<Downloads>>,
+    /// Whether there is a page.
+    arrived: Cell<bool>,
+    /// What "Try again" asks for: the last page that was wanted.
+    wanted: RefCell<Option<Retained<NSURL>>>,
+    /// Lies over the page until it stands still.
+    curtain: RefCell<Option<Retained<UIView>>>,
+    /// Lies over the page while there is none to show.
+    cover: RefCell<Option<Retained<UIView>>>,
+    again: RefCell<Option<Retained<UIButton>>>,
+    wheel: RefCell<Option<Retained<UIView>>>,
+    /// When iOS last threw the page away, and whether that is still to be put right.
+    thrown_away: Cell<Option<Instant>>,
+    stale: Cell<bool>,
 }
 
-fn web_view(frame: CGRect, mtm: MainThreadMarker) -> Retained<WebView> {
-    let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
-    // Videos play where they are in the page. The iPhone's default is full screen only.
-    let () = unsafe { msg_send![&configuration, setAllowsInlineMediaPlayback: true] };
+define_class!(
+    #[unsafe(super(Screen, UIViewController, UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WebScreen"]
+    #[ivars = Inner]
+    pub struct WebScreen;
 
-    let web = WebView::init(WebView::alloc(mtm), frame, &configuration);
-    web.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
-    // No white frame before the first page is drawn, nor around it.
-    let dark = BACKGROUND.ui();
-    web.setOpaque(false);
-    web.setBackgroundColor(Some(&dark));
-    web.set_under_page_background(Some(&dark));
-    let scroll = web.scroll_view();
-    scroll.setBackgroundColor(Some(&dark));
-    // Every page gets the whole screen, and says itself what must stay clear of the clock and the home
-    // bar (viewport-fit=cover). Left to WebKit, the first page is laid out too short, as seen on
-    // iOS 26.2: it makes room for both and keeps it when the page then says that it needs none.
-    scroll.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
-    // WebKit makes every page bounce, also one that has nothing to scroll.
-    scroll.setAlwaysBounceVertical(false);
-    web
+    unsafe impl NSObjectProtocol for WebScreen {}
+
+    unsafe impl WKNavigationDelegate for WebScreen {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn may_go(
+            &self,
+            _web: &WebView,
+            action: &WKNavigationAction,
+            decide: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            decide.call((self.where_to(action),));
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn may_show(
+            &self,
+            _web: &WebView,
+            answer: &WKNavigationResponse,
+            decide: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            decide.call((self.what_came(answer),));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn link_is_download(&self, _web: &WebView, _action: &WKNavigationAction, download: &WKDownload) {
+            self.downloads().take(download);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn answer_is_download(&self, _web: &WebView, _answer: &WKNavigationResponse, download: &WKDownload) {
+            self.downloads().take(download);
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
+            self.show_wheel();
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn arrived(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
+            self.ivars().arrived.set(true);
+            self.hide_wheel();
+            self.uncover();
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn finished(&self, _web: &WebView, _navigation: Option<&WKNavigation>) {
+            self.open_curtain(); // at the latest, for a page on which page.js cannot run
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn failed(&self, _web: &WebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            self.went_wrong(error);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn failed_half_way(&self, _web: &WebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            self.went_wrong(error);
+        }
+
+        /// iOS ends the page's own process when memory is short, mostly while the app is away.
+        /// What is left is an empty screen.
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn page_thrown_away(&self, web: &WebView) {
+            self.close_curtain();
+            self.ivars().arrived.set(false);
+            let before = self.ivars().thrown_away.replace(Some(Instant::now()));
+            if before.is_some_and(|then| then.elapsed() < Duration::from_secs(10)) {
+                self.cover(
+                    "exclamationmark.triangle",
+                    "This page keeps stopping",
+                    "It stopped twice in a row.",
+                );
+            } else if UIApplication::sharedApplication(self.mtm()).applicationState()
+                == UIApplicationState::Active
+            {
+                web.reload();
+            } else {
+                self.ivars().stale.set(true);
+            }
+        }
+    }
+
+    unsafe impl WKUIDelegate for WebScreen {
+        /// A link or a script wants a new window. The app has one: our own pages open in it.
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn new_window(
+            &self,
+            web: &WebView,
+            _configuration: &WKWebViewConfiguration,
+            action: &WKNavigationAction,
+            _features: &WKWindowFeatures,
+        ) -> Option<Retained<WebView>> {
+            let request = unsafe { action.request() };
+            if let Some(url) = request.URL() {
+                if self.is_ours(&url) {
+                    web.load(&request);
+                } else {
+                    self.open_outside(&url);
+                }
+            }
+            None
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(&self, _web: &WebView, text: &NSString, _frame: &WKFrameInfo, done: &DynBlock<dyn Fn()>) {
+            let done = done.copy();
+            dialog::alert(self, text, Answer::new((), move |()| done.call(())), self.mtm());
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(
+            &self,
+            _web: &WebView,
+            text: &NSString,
+            _frame: &WKFrameInfo,
+            done: &DynBlock<dyn Fn(Bool)>,
+        ) {
+            let done = done.copy();
+            dialog::confirm(
+                self,
+                text,
+                Answer::new(false, move |yes| done.call((Bool::new(yes),))),
+                self.mtm(),
+            );
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(
+            &self,
+            _web: &WebView,
+            text: &NSString,
+            start: Option<&NSString>,
+            _frame: &WKFrameInfo,
+            done: &DynBlock<dyn Fn(*mut NSString)>,
+        ) {
+            let done = done.copy();
+            let give = move |typed: Option<Retained<NSString>>| {
+                done.call((typed.as_ref().map_or(std::ptr::null(), Retained::as_ptr).cast_mut(),));
+            };
+            dialog::prompt(self, text, start, Answer::new(None, give), self.mtm());
+        }
+
+        /// Asked when a link is pressed and held. No menu: links are buttons here. Pictures are not
+        /// asked about; for them iOS offers to save or share, as everywhere.
+        #[unsafe(method(webView:contextMenuConfigurationForElement:completionHandler:))]
+        fn link_menu(&self, _web: &WebView, _element: &AnyObject, done: &DynBlock<dyn Fn(*mut AnyObject)>) {
+            done.call((std::ptr::null_mut(),));
+        }
+    }
+
+    unsafe impl WKScriptMessageHandler for WebScreen {
+        /// See page.js: a page is ready to be seen, or it wants the phone to be felt.
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn page_says(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
+            let mtm = self.mtm();
+            if &*unsafe { message.name() } == ns_string!("ready") {
+                return self.open_curtain();
+            }
+            let body = unsafe { message.body() };
+            if body.downcast_ref::<NSNumber>().is_some_and(NSNumber::as_bool) {
+                UINotificationFeedbackGenerator::new(mtm)
+                    .notificationOccurred(UINotificationFeedbackType::Success);
+            } else {
+                // What replaces this way to make one needs iOS 17.5.
+                #[allow(deprecated)]
+                UIImpactFeedbackGenerator::initWithStyle(
+                    UIImpactFeedbackGenerator::alloc(mtm),
+                    UIImpactFeedbackStyle::Light,
+                )
+                .impactOccurred();
+            }
+        }
+    }
+);
+
+impl WebScreen {
+    /// `state`: what `leave_note` gave before iOS ended the app in the background.
+    pub fn new(site: Site, state: Option<Retained<NSDictionary>>, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Inner {
+            site,
+            web: OnceCell::new(),
+            downloads: OnceCell::new(),
+            arrived: Cell::new(false),
+            wanted: RefCell::new(None),
+            curtain: RefCell::new(None),
+            cover: RefCell::new(None),
+            again: RefCell::new(None),
+            wheel: RefCell::new(None),
+            thrown_away: Cell::new(None),
+            stale: Cell::new(false),
+        });
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        let view = this.view().expect("a view controller makes its view");
+        view.setBackgroundColor(Some(&BACKGROUND.ui()));
+
+        let web = this.web_view(view.bounds(), mtm);
+        view.addSubview(&web);
+        let _ = this.ivars().web.set(web);
+        this.close_curtain();
+        let _ = this.ivars().downloads.set(Downloads::new(&this, mtm));
+
+        let state = state.and_then(|state| {
+            let same = state.objectForKey(ns_string!("server"))?.downcast_ref::<NSString>()?.to_string()
+                == this.ivars().site.as_str();
+            state.objectForKey(ns_string!("page")).filter(|_| same)
+        });
+        if let Some(state) = state {
+            unsafe { this.web().set_state(&state) };
+        }
+        if this.web().url().is_none() {
+            this.first_page();
+        }
+        this
+    }
+
+    fn web_view(&self, frame: CGRect, mtm: MainThreadMarker) -> Retained<WebView> {
+        let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
+        // Videos play where they are in the page. The iPhone's default is full screen only.
+        let () = unsafe { msg_send![&configuration, setAllowsInlineMediaPlayback: true] };
+        let script = NSString::from_str(include_str!("page.js"));
+        unsafe {
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(mtm),
+                &script,
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+            );
+            let page = configuration.userContentController();
+            page.addUserScript(&script);
+            // This holds on to us, as we do to the web view: `change_address` lets go of it.
+            page.addScriptMessageHandler_name(ProtocolObject::from_ref(self), ns_string!("haptic"));
+            page.addScriptMessageHandler_name(ProtocolObject::from_ref(self), ns_string!("ready"));
+        }
+
+        let web = WebView::init(WebView::alloc(mtm), frame, &configuration);
+        web.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
+        web.set_navigation_delegate(Some(ProtocolObject::from_ref(self)));
+        web.set_ui_delegate(Some(ProtocolObject::from_ref(self)));
+        web.set_swipe_back(true);
+        // No white frame before the first page is drawn, nor around it.
+        let dark = BACKGROUND.ui();
+        web.setOpaque(false);
+        web.setBackgroundColor(Some(&dark));
+        web.set_under_page_background(Some(&dark));
+        let scroll = web.scroll_view();
+        scroll.setBackgroundColor(Some(&dark));
+        // Every page gets the whole screen, and says itself what must stay clear of the clock and the home
+        // bar (viewport-fit=cover). Left to WebKit, the first page is laid out too short, as seen on
+        // iOS 26.2: it makes room for both and keeps it when the page then says that it needs none.
+        scroll.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
+        // WebKit makes every page bounce, also one that has nothing to scroll.
+        scroll.setAlwaysBounceVertical(false);
+        web
+    }
+
+    fn web(&self) -> &WebView {
+        self.ivars().web.get().expect("made in new")
+    }
+
+    fn downloads(&self) -> &Downloads {
+        self.ivars().downloads.get().expect("made in new")
+    }
+
+    fn is_ours(&self, url: &NSURL) -> bool {
+        url.absoluteString().is_some_and(|url| self.ivars().site.has(&url.to_string()))
+    }
+
+    // ---- going somewhere ----
+
+    fn first_page(&self) {
+        if let Some(url) = NSURL::URLWithString(&NSString::from_str(self.ivars().site.as_str())) {
+            self.load(&url);
+        }
+    }
+
+    fn load(&self, url: &NSURL) {
+        self.web().load(&NSURLRequest::requestWithURL_cachePolicy_timeoutInterval(
+            url,
+            NSURLRequestCachePolicy::UseProtocolCachePolicy,
+            20.0, // the default is 60 seconds of nothing
+        ));
+    }
+
+    fn where_to(&self, action: &WKNavigationAction) -> WKNavigationActionPolicy {
+        if unsafe { action.shouldPerformDownload() } {
+            return WKNavigationActionPolicy::Download; // <a download>
+        }
+        let request = unsafe { action.request() };
+        // Without a frame it is a new window, see `new_window`. What a frame inside a page shows is
+        // that page's business.
+        if !unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() }) {
+            return WKNavigationActionPolicy::Allow;
+        }
+        let Some(url) = request.URL() else { return WKNavigationActionPolicy::Cancel };
+        if !self.is_ours(&url) {
+            self.open_outside(&url);
+            return WKNavigationActionPolicy::Cancel;
+        }
+        // What was sent with a form is not sent twice: "Try again" then goes back to the page before.
+        if request.HTTPMethod().is_some_and(|method| &*method == ns_string!("GET")) {
+            self.ivars().wanted.replace(Some(url));
+        }
+        WKNavigationActionPolicy::Allow
+    }
+
+    /// In Safari, or in the app that this kind of address belongs to.
+    fn open_outside(&self, url: &NSURL) {
+        let app = UIApplication::sharedApplication(self.mtm());
+        unsafe { app.openURL_options_completionHandler(url, &NSDictionary::new(), None) };
+    }
+
+    fn what_came(&self, answer: &WKNavigationResponse) -> WKNavigationResponsePolicy {
+        let main = unsafe { answer.isForMainFrame() };
+        let known = unsafe { answer.canShowMIMEType() };
+        let answer = unsafe { answer.response() };
+        let http = answer.downcast_ref::<NSHTTPURLResponse>();
+        let attached = http
+            .and_then(|http| http.valueForHTTPHeaderField(ns_string!("Content-Disposition")))
+            .is_some_and(|value| value.to_string().to_ascii_lowercase().starts_with("attachment"));
+        if attached || !known {
+            return WKNavigationResponsePolicy::Download;
+        }
+        if !main {
+            return WKNavigationResponsePolicy::Allow;
+        }
+        let status = http.map_or(200, NSHTTPURLResponse::statusCode);
+        if matches!(status, 502..=504) {
+            // Something in front of the server answered in its place.
+            self.cover(
+                "wifi.slash",
+                "The server is not running",
+                "Its address answers, but the server behind it does not.",
+            );
+            return WKNavigationResponsePolicy::Cancel;
+        }
+        // A bare picture or video would take the page's place, with no way back in sight. It is
+        // offered for saving instead.
+        let page = answer.MIMEType().is_some_and(|kind| &*kind == ns_string!("text/html"));
+        if page || status >= 400 {
+            WKNavigationResponsePolicy::Allow
+        } else {
+            WKNavigationResponsePolicy::Download
+        }
+    }
+
+    // ---- when there is no page ----
+
+    fn went_wrong(&self, error: &NSError) {
+        self.hide_wheel();
+        // Everything else is no failure: we said no ourselves, or it became a download, or the next
+        // page was asked for before this one came.
+        if &*error.domain() != unsafe { NSURLErrorDomain } || error.code() == NSURLErrorCancelled {
+            return;
+        }
+        if error.code() == NSURLErrorNotConnectedToInternet {
+            self.cover("wifi.slash", "No internet connection", "Check Wi-Fi or mobile data.");
+        } else {
+            self.cover("wifi.slash", "The server does not answer", &error.localizedDescription().to_string());
+        }
+    }
+
+    fn cover(&self, sign: &str, title: &str, text: &str) {
+        self.uncover();
+        let mtm = self.mtm();
+        let Some(view) = self.view() else { return };
+        let cover = UIView::initWithFrame(UIView::alloc(mtm), view.bounds());
+        cover.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
+        cover.setBackgroundColor(Some(&BACKGROUND.ui()));
+
+        let sign = UIImage::systemImageNamed(&NSString::from_str(sign));
+        let sign = UIImageView::initWithImage(UIImageView::alloc(mtm), sign.as_deref());
+        let size = UIImageSymbolConfiguration::configurationWithTextStyle(unsafe { UIFontTextStyleTitle1 });
+        sign.setPreferredSymbolConfiguration(Some(&size));
+        sign.setContentMode(UIViewContentMode::Center);
+        unsafe { sign.setTintColor(Some(&ACCENT.ui())) };
+        let (title, text) = (heading(title, mtm), paragraph(text, mtm));
+        title.setTextAlignment(NSTextAlignment::Center);
+        text.setTextAlignment(NSTextAlignment::Center);
+
+        let this = Weak::new(self);
+        let again = button(
+            "Try again",
+            true,
+            move |_| {
+                if let Some(this) = this.load() {
+                    this.try_again()
+                }
+            },
+            mtm,
+        );
+        // The page before is still there, with whatever was typed into it. If there is none, maybe
+        // the address is wrong.
+        let this = Weak::new(self);
+        let there = self.ivars().arrived.get();
+        let other = move |_: &_| match this.load() {
+            Some(this) if there => this.uncover(),
+            Some(this) => this.change_address(),
+            None => {}
+        };
+        let other = button(if there { "Go back" } else { "Change server address" }, false, other, mtm);
+        self.ivars().again.replace(Some(again.clone()));
+        let parts = vec![
+            sign.into_super(),
+            title.into_super(),
+            text.into_super(),
+            again.into_super().into_super(),
+            other.into_super().into_super(),
+        ];
+        column(&cover, parts, Place::Middle, mtm);
+        view.addSubview(&cover);
+        self.ivars().cover.replace(Some(cover));
+    }
+
+    fn uncover(&self) {
+        self.ivars().again.replace(None);
+        if let Some(cover) = self.ivars().cover.take() {
+            cover.removeFromSuperview();
+        }
+    }
+
+    fn try_again(&self) {
+        if let Some(again) = &*self.ivars().again.borrow() {
+            busy(again, true);
+        }
+        let wanted = self.ivars().wanted.borrow().clone();
+        match wanted {
+            Some(url) => self.load(&url),
+            None => self.first_page(),
+        }
+    }
+
+    /// Hides the first page until it stands still. The next ones know from the start where they are.
+    fn close_curtain(&self) {
+        let Some(view) = self.view() else { return };
+        let curtain = UIView::initWithFrame(UIView::alloc(self.mtm()), view.bounds());
+        curtain.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
+        curtain.setBackgroundColor(Some(&BACKGROUND.ui()));
+        view.insertSubview_aboveSubview(&curtain, self.web());
+        self.ivars().curtain.replace(Some(curtain));
+    }
+
+    fn open_curtain(&self) {
+        let Some(curtain) = self.ivars().curtain.take() else { return };
+        let (fading, gone) = (curtain.clone(), curtain);
+        UIView::animateWithDuration_animations_completion(
+            0.15,
+            &RcBlock::new(move || fading.setAlpha(0.0)),
+            Some(&RcBlock::new(move |_| gone.removeFromSuperview())),
+            self.mtm(),
+        );
+    }
+
+    /// A small turning wheel, but only when a page takes longer than a second. The page that is
+    /// there stays until the next one comes.
+    fn show_wheel(&self) {
+        self.hide_wheel();
+        if self.ivars().cover.borrow().is_some() {
+            return; // the button shows it
+        }
+        let mtm = self.mtm();
+        let Some(view) = self.view() else { return };
+        let wheel = UIActivityIndicatorView::initWithActivityIndicatorStyle(
+            UIActivityIndicatorView::alloc(mtm),
+            UIActivityIndicatorViewStyle::Large,
+        );
+        wheel.setCenter(view.center());
+        wheel.setAlpha(0.0);
+        wheel.setUserInteractionEnabled(false);
+        wheel.startAnimating();
+        view.addSubview(&wheel);
+        let shown = wheel.clone();
+        UIView::animateWithDuration_delay_options_animations_completion(
+            0.3,
+            1.0,
+            UIViewAnimationOptions::empty(),
+            &RcBlock::new(move || shown.setAlpha(1.0)),
+            None,
+            mtm,
+        );
+        self.ivars().wheel.replace(Some(wheel.into_super()));
+    }
+
+    fn hide_wheel(&self) {
+        if let Some(wheel) = self.ivars().wheel.take() {
+            wheel.removeFromSuperview();
+        }
+    }
+
+    // ---- asked from outside ----
+
+    /// The app is in front again.
+    pub fn came_back(&self) {
+        if self.ivars().stale.take() {
+            self.web().reload();
+        } else if self.ivars().cover.borrow().is_some() {
+            self.try_again();
+        }
+    }
+
+    pub fn change_address(&self) {
+        let top = dialog::top(self);
+        if &*top != self as &UIViewController {
+            return; // something else is open, maybe this very question
+        }
+        let this = self.retain();
+        let done = move |site: Site| {
+            address::save(&site);
+            let Some(window) = this.view().and_then(|view| view.window()) else { return };
+            let page = unsafe { this.web().configuration().userContentController() };
+            for name in [ns_string!("haptic"), ns_string!("ready")] {
+                unsafe { page.removeScriptMessageHandlerForName(name) };
+            }
+            // A new screen, so that no swipe goes back to a page of the server before.
+            window.setRootViewController(Some(&WebScreen::new(site, None, this.mtm())));
+        };
+        address::change(self, &self.ivars().site, done, self.mtm());
+    }
+
+    /// What iOS keeps for us in case it has to end the app while it is in the background.
+    pub fn leave_note(&self) -> Option<Retained<NSDictionary<NSString, AnyObject>>> {
+        let page = self.web().state()?;
+        let server = NSString::from_str(self.ivars().site.as_str());
+        Some(NSDictionary::from_slices(&[ns_string!("server"), ns_string!("page")], &[&*server, &*page]))
+    }
 }

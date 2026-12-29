@@ -39,6 +39,8 @@ KEYS = {
     "UILaunchScreen": "iOS: the first frame; without it the app runs letterboxed in an old size",
     "UIUserInterfaceStyle": "iOS: dark throughout",
     "UISupportedInterfaceOrientations": "iOS: starts upright",
+    "UIApplicationShortcutItems": "iOS: the menu on the icon, \"Change server address\"",
+    "NSUserActivityTypes": "iOS: gives the open page back after it ended the app in the background",
     "CADisableMinimumFrameDurationOnPhone": "iOS: allows 120 pictures a second",
     "NSCameraUsageDescription": "iOS ends an app that opens the camera without it",
     "NSMicrophoneUsageDescription": "the same for the microphone",

@@ -9,7 +9,7 @@ crates: no Swift, no Objective-C, no Xcode project. iOS 15 or later. Test builds
 | `src/` | the app |
 | `app/` | its name, settings, icon and launch color, and what is new in the next release |
 | `tools/` | makes the `.ipa`, examines it, writes `source.json`; and the check for private words |
-| `test/` | a made-up server, the run on a simulated iPhone, a comparison with what Xcode would make |
+| `test/` | a made-up server, the steps a robot finger takes in the app on three simulated iPhones, a comparison with what Xcode would make |
 | `source.json` | what SideStore, FlareStore and AltStore read to offer the app and its updates |
 
 **A release:** write `app/whats-new.txt`, push, start the `release` workflow. It runs every check, publishes
