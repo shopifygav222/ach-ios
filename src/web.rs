@@ -6,7 +6,10 @@ use objc2::{
 };
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSObject, NSURL, NSURLRequest, NSUserDefaults, ns_string};
-use objc2_ui_kit::{UIColor, UIResponder, UIScrollView, UIView, UIViewAutoresizing, UIWindow};
+use objc2_ui_kit::{
+    UIColor, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView,
+    UIViewAutoresizing, UIWindow,
+};
 use objc2_web_kit::WKWebViewConfiguration;
 
 use crate::{
@@ -75,6 +78,10 @@ fn web_view(frame: CGRect, mtm: MainThreadMarker) -> Retained<WebView> {
     web.set_under_page_background(Some(&dark));
     let scroll = web.scroll_view();
     scroll.setBackgroundColor(Some(&dark));
+    // Every page gets the whole screen, and says itself what must stay clear of the clock and the home
+    // bar (viewport-fit=cover). Left to WebKit, the first page is laid out too short, as seen on
+    // iOS 26.2: it makes room for both and keeps it when the page then says that it needs none.
+    scroll.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
     // WebKit makes every page bounce, also one that has nothing to scroll.
     scroll.setAlwaysBounceVertical(false);
     web
