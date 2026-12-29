@@ -1,7 +1,6 @@
 """A small made-up server for the checks: https, on this machine only, with pages that do what
 the real ones do. Every request and every report from a page is kept in `Server.log`.
 """
-import hashlib
 import http.server
 import json
 import re
@@ -224,7 +223,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.keep(**json.loads(body))
             return self.answer(204)
         if self.path.startswith("/file?"):
-            self.keep(size=len(body), sha256=hashlib.sha256(body).hexdigest())
+            self.keep(size=len(body))
             return self.answer(204)
         if self.path == "/project":
             self.keep()

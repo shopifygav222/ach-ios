@@ -10,7 +10,9 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "picture/04-video-turned/2" } }
 - setOrientation: PORTRAIT
 - runScript: { file: do.js, env: { DO: "picture/04-video-full/2" } }
-- tapOn: { text: "Close|Done", optional: true }
+# Its buttons hide after a while.
+- runFlow: { when: { notVisible: "Close|Done" }, commands: [ tapOn: { point: "50%,50%" } ] }
+- tapOn: "Close|Done"
 - runScript: { file: do.js, env: { DO: "back_in_page" } }
 - runScript: { file: do.js, env: { DO: "picture/04-video-after" } }
 - swipe: { start: "0%,70%", end: "85%,70%", duration: 300 }

@@ -6,7 +6,6 @@
 
 The steps are in flows/. What a finger cannot do or see is done here, asked for by flows/do.js.
 """
-import hashlib
 import http.server
 import json
 import os
@@ -153,16 +152,10 @@ def back_in_page():
     assert it["width"] < it["height"] and it["moved"] == 0 and it["zoom"] == 1
 
 
-def add_photo():
-    simctl("addmedia", TMP / "picture.png")
-
-
 def uploaded():
     it = until("the upload", lambda: next((line for line in site.log if line["path"].startswith("/file?")), None))
     print("  ", json.dumps(it), flush=True)
     assert it["size"] > 0
-    same = it["sha256"] == hashlib.sha256(site.picture).hexdigest()
-    print("   the very same bytes" if same else "   not the same bytes: iOS made it anew", flush=True)
 
 
 def photos():
@@ -171,17 +164,25 @@ def photos():
 
 
 def photo_saved():
-    until("one more photo in Photos", lambda: photos() > photos_before + 1)  # the first is `add_photo`
+    until("one more photo in Photos", lambda: photos() > photos_before)
 
 
 def answer(what, expected):
     assert seen(what)["answer"] == expected
 
 
-def lose_page():
+def programs(*words):
     """The simulated phone's programs are programs of this Mac."""
-    programs = run("ps", "-axo", "pid=,command=").splitlines()
-    pages = [int(line.split()[0]) for line in programs if "com.apple.WebKit.WebContent" in line and "Simulator" in line]
+    lines = run("ps", "-axo", "pid=,command=").splitlines()
+    return [int(line.split()[0]) for line in lines if all(word in line for word in words)]
+
+
+def app_runs():
+    return programs("CoreSimulator", "/shell.app/shell")
+
+
+def lose_page():
+    pages = programs("com.apple.WebKit.WebContent", "Simulator")
     assert pages, "found no page to end"
     for page in pages:
         os.kill(page, signal.SIGKILL)
@@ -189,10 +190,8 @@ def lose_page():
 
 def end_app(wait):
     time.sleep(float(wait))
-    listed = simctl("spawn", "launchctl", "list")
-    pid = re.search(rf"^(\d+)\s.*UIKitApplication:{re.escape(ID)}", listed, re.M)
-    assert pid, "the app is not running"
-    os.kill(int(pid[1]), signal.SIGKILL)
+    [app] = app_runs()
+    os.kill(app, signal.SIGKILL)
 
 
 def status(what):
@@ -206,7 +205,7 @@ def change_certificate(to):
 
 STEPS = {
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
-    "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page, "add_photo": add_photo,
+    "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
     "full_screen": lambda: seen("full screen"),
     "open_again": lambda: seen("open"),
@@ -308,7 +307,7 @@ def by_hand():
 
     print("--- A panic is kept, and the next start shows it", flush=True)
     launch("-panic")
-    until("the app to stop", lambda: ID not in simctl("spawn", "launchctl", "list"))
+    until("the app to stop", lambda: not app_runs())
     launch()
     picture("20-after-a-panic", "3")
     print(panicked()[:600])
@@ -347,6 +346,8 @@ try:
     simctl("boot")
     simctl("bootstatus", "-b")
     simctl("keychain", "add-root-cert", authority)
+    # Or the first keyboard explains itself instead of being one.
+    simctl("spawn", "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true")
     film = recording("film.mp4")
     simctl("install", APP)
     launch()
