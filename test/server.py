@@ -73,18 +73,31 @@ HOME = """<h1>Home</h1>
   })();
 </script>"""
 
-LONG = """<h1>Long page</h1>
-<div id="lines"></div>
-<div id="bar" style="position:fixed;left:0;right:0;bottom:0;padding:10px 20px calc(env(safe-area-inset-bottom) + 10px);background:#1e1d1b">
-  <input id="field" placeholder="Write something" aria-label="Write something"></div>
+LINES = """<div id="lines"></div>
 <script>
   for (let i = 1; i <= 60; i++) lines.insertAdjacentHTML('beforeend', `<p>Line ${i}</p>`);
   let wait = 0;
   addEventListener('scroll', () => { clearTimeout(wait); wait = setTimeout(() => report('scrolled', size()), 300); });
+</script>"""
+
+# With a color that goes up to the edge of the screen.
+LONG = """<div style="position:absolute;inset:0 0 auto;height:120px;z-index:-1;background:linear-gradient(#7a5f2c,#141413)"></div>
+<h1>Long page</h1>""" + LINES + """
+<div id="bar" style="position:fixed;left:0;right:0;bottom:0;padding:10px 20px calc(env(safe-area-inset-bottom) + 10px);background:#1e1d1b">
+  <input id="field" placeholder="Write something" aria-label="Write something"></div>
+<script>
   watch(field);
   report('open', size());
   setTimeout(() => report('place', size()), 1500);
 </script>"""
+
+# Its own bar stays at the top and keeps clear of the clock itself.
+BAR = """<style>
+  body { padding-top: 0; }
+  header { position: sticky; top: 0; margin: 0 -20px; padding: calc(env(safe-area-inset-top) + 12px) 20px 12px;
+    background: #141413; border-bottom: 1px solid #55524b; }
+</style>
+<header>The page's own bar</header>""" + LINES
 
 FORM = """<h1>Form</h1><p style="height: calc(100vh - 180px)">The field is at the very end of the page.</p>
 <a href="/long">Onward</a>
@@ -98,7 +111,7 @@ PICTURES = """<h1>Pictures</h1>
 <a href="/picture.png"><img src="/picture.png" alt="Picture in a link" style="width:100%;height:120px;object-fit:cover"></a>"""
 
 FIXED = """<style>body { height: 100dvh; overflow: hidden; border: 2px solid #e0b058; border-radius: 55px; }</style>
-<h1>Fixed page</h1><p>Nothing here scrolls.</p>
+<h1>Fixed page</h1><p>Nothing here scrolls.</p><a href="/bar">Page with a bar</a>
 <script>
   let moves = 0;
   addEventListener('scroll', () => moves++);
@@ -161,7 +174,7 @@ BACK = """<button onclick="history.back()" style="position:fixed;top:calc(env(sa
   width:auto;margin:0;padding:6px 14px">Way back</button>"""
 
 PAGES = {"/": HOME, "/long": LONG, "/fixed": FIXED, "/video": VIDEO, "/upload": UPLOAD, "/save": SAVE,
-         "/form": FORM, "/pictures": PICTURES,
+         "/form": FORM, "/bar": BAR, "/pictures": PICTURES,
          "/questions": QUESTIONS, "/slow": "<h1>Slow page</h1>"}
 
 

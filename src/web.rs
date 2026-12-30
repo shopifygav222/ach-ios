@@ -14,7 +14,7 @@ use objc2::{
     rc::{Allocated, Retained, Weak},
     runtime::{AnyObject, Bool, ProtocolObject},
 };
-use objc2_core_foundation::CGRect;
+use objc2_core_foundation::{CGRect, CGSize};
 use objc2_foundation::{
     NSArray, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol,
     NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
@@ -25,8 +25,8 @@ use objc2_ui_kit::{
     UIApplicationState, UIButton, UIColor, UIContextMenuConfiguration, UIFontTextStyleTitle1, UIImage,
     UIImageSymbolConfiguration, UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UIMenu,
     UIMenuElement, UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
-    UIScrollViewContentInsetAdjustmentBehavior, UIView, UIViewAnimationOptions, UIViewAutoresizing,
-    UIViewContentMode, UIViewController,
+    UIScrollViewContentInsetAdjustmentBehavior, UIScrollViewDelegate, UIView, UIViewAnimationOptions,
+    UIViewAutoresizing, UIViewContentMode, UIViewController,
 };
 use objc2_web_kit::{
     WKBackForwardList, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -113,6 +113,8 @@ pub struct Inner {
     site: Site,
     web: OnceCell<Retained<WebView>>,
     downloads: OnceCell<Retained<Downloads>>,
+    /// Lies over the page behind the clock, see `cover_clock`.
+    strip: OnceCell<Retained<UIView>>,
     /// Whether there is a page.
     arrived: Cell<bool>,
     /// Addresses that brought an error, or the page that asks to be paired: none to come back to.
@@ -317,8 +319,21 @@ define_class!(
         }
     }
 
+    unsafe impl UIScrollViewDelegate for WebScreen {
+        #[unsafe(method(scrollViewDidScroll:))]
+        fn scrolled(&self, _scroll: &UIScrollView) {
+            self.cover_clock();
+        }
+    }
+
     impl WebScreen {
-        /// The same for a picture that is not in a link. Apple does not document this one.
+        #[unsafe(method(viewSafeAreaInsetsDidChange))]
+        fn clock_changed(&self) {
+            let () = unsafe { msg_send![super(self), viewSafeAreaInsetsDidChange] };
+            self.cover_clock();
+        }
+
+        /// Asked for a held picture that is not in a link. Apple does not document this one.
         #[unsafe(method(_webView:contextMenuConfigurationForElement:completionHandler:))]
         fn picture_held(
             &self,
@@ -387,6 +402,7 @@ impl WebScreen {
             site,
             web: OnceCell::new(),
             downloads: OnceCell::new(),
+            strip: OnceCell::new(),
             arrived: Cell::new(false),
             bad: RefCell::default(),
             wanted: RefCell::new(None),
@@ -470,7 +486,27 @@ impl WebScreen {
         scroll.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
         // WebKit makes every page bounce, also one that has nothing to scroll.
         scroll.setAlwaysBounceVertical(false);
+
+        let strip = UIView::new(mtm);
+        strip.setBackgroundColor(Some(&dark));
+        strip.setUserInteractionEnabled(false);
+        strip.setAlpha(0.0);
+        scroll.addSubview(&strip);
+        let _ = self.ivars().strip.set(strip);
+        // WebKit keeps its own besides, and does not hold on to ours.
+        unsafe { scroll.setDelegate(Some(ProtocolObject::from_ref(self))) };
         web
+    }
+
+    /// What of a scrolled page passes behind the clock is covered. At its top the page is seen whole.
+    /// The strip lies in what scrolls, not over it: so it leaves with the page when that is swiped away,
+    /// and is in the picture that WebKit keeps of the page for the way back.
+    fn cover_clock(&self) {
+        let (Some(web), Some(strip)) = (self.ivars().web.get(), self.ivars().strip.get()) else { return };
+        let Some(view) = self.view() else { return };
+        let seen = web.scroll_view().bounds(); // begins as far down as the page is scrolled
+        strip.setFrame(CGRect::new(seen.origin, CGSize::new(seen.size.width, view.safeAreaInsets().top)));
+        strip.setAlpha((seen.origin.y / 12.0).clamp(0.0, 1.0));
     }
 
     fn web(&self) -> &WebView {

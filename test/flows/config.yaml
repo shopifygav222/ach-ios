@@ -5,6 +5,7 @@ executionOrder:
     - 01-first-start
     - 02-pairing
     - 03-pages
+    - 13-clock
     - 04-video
     - 05-upload
     - 06-save

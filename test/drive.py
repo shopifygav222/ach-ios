@@ -123,6 +123,12 @@ def scrolled():
     assert seen("scrolled")["scrolled"] > 200
 
 
+def at_top():
+    """After swipes down, more than it takes."""
+    while seen("scrolled")["scrolled"] != 0:
+        pass
+
+
 def keyboard_up():
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
@@ -305,7 +311,8 @@ def change_certificate(to):
 STEPS = {
     "fresh": fresh, "wait": lambda seconds: time.sleep(float(seconds)), "same_page": same_page, "way_back": way_back,
     "offered": offered, "sheet_gone": sheet_gone,
-    "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
+    "picture": picture, "home": home, "scrolled": scrolled, "at_top": at_top,
+    "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "out_of_full_screen": out_of_full_screen,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,

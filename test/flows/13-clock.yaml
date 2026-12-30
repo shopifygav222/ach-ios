@@ -1,0 +1,19 @@
+# Behind the clock nothing of a scrolled page is seen. At its top the page is seen whole.
+appId: io.github.shopifygav222.shell
+---
+- runScript: { file: do.js, env: { DO: "fresh" } }
+- tapOn: "Long page"
+- extendedWaitUntil: { visible: "Line 1", timeout: 60000 }
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "scrolled" } }
+- runScript: { file: do.js, env: { DO: "picture/13-scrolled" } }
+- repeat: { times: 3, commands: [ swipe: { start: "50%,30%", end: "50%,80%" } ] }
+- runScript: { file: do.js, env: { DO: "at_top" } }
+- runScript: { file: do.js, env: { DO: "picture/13-at-the-top" } }
+- runFlow: parts/back.yaml
+- tapOn: "Fixed page"
+- tapOn: "Page with a bar"
+- extendedWaitUntil: { visible: "The page's own bar", timeout: 60000 }
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "scrolled" } }
+- runScript: { file: do.js, env: { DO: "picture/13-own-bar" } }
