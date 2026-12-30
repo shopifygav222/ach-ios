@@ -35,7 +35,8 @@ SCRIPT = """
     const tell = (what, up) => {
       const began = performance.now();
       (function look() {
-        const there = visualViewport.height < screen.height - 150;
+        const whole = window.orientation % 180 ? screen.width : screen.height;
+        const there = visualViewport.height < whole - 150;
         if (there !== up && performance.now() - began < 8000) return setTimeout(look, 50);
         setTimeout(() => report(what, more()), 700);
       })();
@@ -89,6 +90,7 @@ LONG = """<div style="position:absolute;inset:0 0 auto;height:120px;z-index:-1;b
   <input id="field" placeholder="Write something" aria-label="Write something"></div>
 <script>
   watch(field);
+  where = () => ({ top: field.getBoundingClientRect().top, end: field.getBoundingClientRect().bottom });
   report('open', size());
   setTimeout(() => report('place', size()), 1500);
 </script>"""

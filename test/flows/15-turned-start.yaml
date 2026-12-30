@@ -4,7 +4,8 @@ onFlowComplete:
   - setOrientation: PORTRAIT
 ---
 - setOrientation: LANDSCAPE_LEFT
-- launchApp: { clearState: true }
+- runScript: { file: do.js, env: { DO: "like_new" } }
+- launchApp
 - extendedWaitUntil: { visible: "Where is your server.*", timeout: 60000 }
 - runScript: { file: do.js, env: { DO: "picture/15-address/2" } }
 - inputText: "localhost:8446"

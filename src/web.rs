@@ -17,15 +17,17 @@ use objc2::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol,
-    NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
-    NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed, NSURLRequest, ns_string,
+    NSArray, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNotification, NSNotificationCenter,
+    NSNumber, NSObject, NSObjectProtocol, NSString, NSTimer, NSURL, NSURLErrorCancelled,
+    NSURLErrorClientCertificateRequired, NSURLErrorDomain, NSURLErrorNotConnectedToInternet,
+    NSURLErrorSecureConnectionFailed, NSURLRequest, ns_string,
 };
 use objc2_ui_kit::{
     NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIApplication,
     UIApplicationState, UIButton, UIColor, UIContextMenuConfiguration, UIFontTextStyleTitle1, UIImage,
-    UIImageSymbolConfiguration, UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UIMenu,
-    UIMenuElement, UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
+    UIImageSymbolConfiguration, UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle,
+    UIKeyboardDidShowNotification, UIKeyboardWillShowNotification, UIMenu, UIMenuElement,
+    UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
     UIScrollViewContentInsetAdjustmentBehavior, UIScrollViewDelegate, UIScrollViewIndicatorStyle, UIView,
     UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
     UIViewControllerTransitionCoordinator, UIViewControllerTransitionCoordinatorContext,
@@ -124,6 +126,8 @@ pub struct Inner {
     downloads: OnceCell<Retained<Downloads>>,
     /// Lies over the page behind the clock, see `cover_clock`.
     strip: OnceCell<Retained<UIView>>,
+    /// How far down the page was when the keyboard came, and whether it has moved since.
+    before_keyboard: Cell<(f64, bool)>,
     /// The phone is being turned, and the web view gets its new size in `turns`.
     turning: Cell<bool>,
     /// Whether there is a page.
@@ -332,7 +336,9 @@ define_class!(
 
     unsafe impl UIScrollViewDelegate for WebScreen {
         #[unsafe(method(scrollViewDidScroll:))]
-        fn scrolled(&self, _scroll: &UIScrollView) {
+        fn scrolled(&self, scroll: &UIScrollView) {
+            let (before, moved) = self.ivars().before_keyboard.get();
+            self.ivars().before_keyboard.set((before, moved || scroll.contentOffset().y != before));
             self.cover_clock();
         }
     }
@@ -376,9 +382,29 @@ define_class!(
                 }
                 this.ivars().turning.set(false);
                 this.fit();
+                // The page must have settled for that.
+                let after = this.clone();
+                let show = RcBlock::new(move |_: NonNull<NSTimer>| after.show_field());
+                unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.3, false, &show) };
             });
             if !along.animateAlongsideTransition_completion(Some(&begin), Some(&end)) {
                 self.ivars().turning.set(false);
+            }
+        }
+
+        #[unsafe(method(keyboardComes:))]
+        fn keyboard_comes(&self, _note: &NSNotification) {
+            self.ivars().before_keyboard.set((self.web().scroll_view().contentOffset().y, false));
+        }
+
+        /// By now WebKit has scrolled the page to the field. On iOS 27.2 it often puts it back a moment
+        /// later, and the field is under the keyboard: a late message from the page's own process, which
+        /// does not know yet that the page has moved. Then, and only then, it is asked once more.
+        #[unsafe(method(keyboardIsThere:))]
+        fn keyboard_is_there(&self, _note: &NSNotification) {
+            if self.ivars().before_keyboard.get() == (self.web().scroll_view().contentOffset().y, true) {
+                moment("the page was put back, the field is shown again");
+                self.show_field();
             }
         }
 
@@ -452,6 +478,7 @@ impl WebScreen {
             web: OnceCell::new(),
             downloads: OnceCell::new(),
             strip: OnceCell::new(),
+            before_keyboard: Cell::default(),
             turning: Cell::new(false),
             arrived: Cell::new(false),
             bad: RefCell::default(),
@@ -472,6 +499,12 @@ impl WebScreen {
         let web = this.web_view(view.bounds(), mtm);
         view.addSubview(&web);
         let _ = this.ivars().web.set(web);
+        let news = NSNotificationCenter::defaultCenter();
+        unsafe {
+            let (comes, there) = (UIKeyboardWillShowNotification, UIKeyboardDidShowNotification);
+            news.addObserver_selector_name_object(&this, sel!(keyboardComes:), Some(comes), None);
+            news.addObserver_selector_name_object(&this, sel!(keyboardIsThere:), Some(there), None);
+        }
         this.close_curtain();
         let _ = this.ivars().downloads.set(Downloads::new(&this, mtm));
 
@@ -545,6 +578,12 @@ impl WebScreen {
         // WebKit keeps its own besides, and does not hold on to ours.
         unsafe { scroll.setDelegate(Some(ProtocolObject::from_ref(self))) };
         web
+    }
+
+    /// Brings the field that somebody writes in, if there is one, into sight above the keyboard. WebKit does
+    /// it when it is asked for what to type with.
+    fn show_field(&self) {
+        self.web().inputView();
     }
 
     /// The page is as large as the screen. When the phone is turned, `turns` sees to that.

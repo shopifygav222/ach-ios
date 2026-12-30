@@ -148,10 +148,33 @@ def at_top():
         pass
 
 
-def keyboard_up():
+def in_sight(it):
+    """Held sideways, some phones count from the top of what the keyboard leaves free, some do not."""
+    assert any(start <= it["top"] and it["end"] <= start + it["free"] for start in (0, it["moved"])), "the field is out of sight"
+
+
+def turned_while_writing(how):
+    it = seen("turned")
+    assert (it["width"] > 500) == (how == "sideways") and it["zoom"] == 1
+    assert it["free"] < (300 if how == "sideways" else 600), "the keyboard is gone"
+    in_sight(it)
+
+
+def like_new():
+    """As after the very first install."""
+    global heard
+    simctl("terminate", ID, check=False)
+    simctl("uninstall", ID)
+    simctl("install", APP)
+    heard = 0
+
+
+def keyboard_up(how="upright"):
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
     assert it["free"] < tall - 150, "the page does not know about the keyboard"
+    if how == "sideways":
+        return in_sight(it)
     # With a second keyboard the page's own height is what is free, and places are counted from there.
     start = it["moved"] if it["height"] > it["free"] else 0
     assert start <= it["top"] and it["end"] <= start + it["free"], "the field is out of sight"
@@ -334,7 +357,7 @@ def change_certificate(to):
 STEPS = {
     "fresh": fresh, "wait": lambda seconds: time.sleep(float(seconds)), "same_page": same_page, "way_back": way_back,
     "offered": offered, "sheet_gone": sheet_gone,
-    "picture": picture, "home": home, "scrolled": scrolled, "at_top": at_top, "turned": turned, "panic": lambda: panic(),
+    "picture": picture, "home": home, "scrolled": scrolled, "at_top": at_top, "turned": turned, "turned_while_writing": turned_while_writing, "like_new": like_new, "panic": lambda: panic(),
     "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "out_of_full_screen": out_of_full_screen,
