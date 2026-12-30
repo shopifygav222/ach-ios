@@ -9,8 +9,8 @@ use objc2::{
 };
 use objc2_foundation::{NSMutableDictionary, NSObject, NSObjectProtocol, NSString, NSURL, ns_string};
 use objc2_ui_kit::{
-    UIApplication, UIApplicationShortcutItem, UIResponder, UIScene, UISceneConnectionOptions,
-    UISceneDelegate, UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
+    UIApplicationShortcutItem, UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate,
+    UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 
 use crate::{
@@ -114,7 +114,9 @@ pub fn forget() {
     let _ = fs::remove_file(library(NOTE));
 }
 
-/// What was noted when the app went away, if iOS ended it since.
+/// What was noted when the app went away, if iOS ended it since. If it was swiped away while it slept,
+/// iOS gives it a new window, and the note is for the old one. (`didDiscardSceneSessions` is no help: it
+/// also comes after iOS ended the app itself.)
 fn took_with_it(session: &UISceneSession) -> Option<Retained<Note>> {
     let note = NSURL::from_file_path(library(NOTE)).and_then(|file| unsafe {
         NSMutableDictionary::<NSString, AnyObject>::dictionaryWithContentsOfURL(&file)
@@ -127,21 +129,6 @@ fn took_with_it(session: &UISceneSession) -> Option<Retained<Note>> {
     });
     moment(&format!("a note is there: {there}, for this window: {}", note.is_some()));
     note.map(Retained::into_super)
-}
-
-/// The app has just opened at the page of a note, and now iOS says that it had been swiped away.
-pub fn begin_anew(app: &UIApplication) {
-    let Some(scene) = app.connectedScenes().anyObject() else { return };
-    let Some(delegate) = scene.delegate() else { return };
-    let Some(delegate) = AsRef::<AnyObject>::as_ref(&*delegate).downcast_ref::<SceneDelegate>() else {
-        return;
-    };
-    if let (Some(web), Some(window)) = (delegate.web(), delegate.ivars().get())
-        && web.just_reopened()
-    {
-        web.let_go();
-        first_screen(window, None, false, delegate.mtm());
-    }
 }
 
 /// The server's page, or before all else the question where that is.
