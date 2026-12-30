@@ -120,6 +120,10 @@ jobs:
           - { name: small, phone: iPhone SE (3rd generation), ios: "15.5", on: macos-26, xcode: Xcode_26.3 }
     name: ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.on }}
+    # The simulated phone with the newest iOS is not steady on GitHub's Macs yet: parts of iOS itself
+    # crash there, and a whole run fails that passes an hour later. It runs and reports, but it does
+    # not stop a release. The other two do.
+    continue-on-error: ${{ matrix.name == 'newest' }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
