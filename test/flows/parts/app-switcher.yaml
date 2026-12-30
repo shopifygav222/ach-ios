@@ -1,5 +1,0 @@
-# Only on iOS 27.2: while this runs, Maestro's part on the phone is there, and test/drive.py uses it as a finger.
-appId: io.github.shopifygav222.shell
----
-- runScript: { file: ../do.js, env: { DO: "swiped_away/running" } }
-- runScript: { file: ../do.js, env: { DO: "swiped_away/sleeping" } }

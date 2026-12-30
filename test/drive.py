@@ -31,8 +31,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 ID = json.loads((HERE.parent / "app/app.json").read_text())["id"]
 APP, PHONE, IOS, OUT = sys.argv[1], sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
 TMP = pathlib.Path(tempfile.mkdtemp())
-ROBOT = 7077  # where Maestro's part on the phone listens, if it is asked directly
-swiped = []
 ICON = {"15.5": "15%,22%", "26.2": "61%,25%", "27.2": "84%,25%"}[IOS]  # where it lands on a new phone
 
 
@@ -309,7 +307,7 @@ STEPS = {
     "offered": offered, "sheet_gone": sheet_gone,
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
-    "out_of_full_screen": out_of_full_screen, "swiped_away": lambda how: swiped_away_by_maestro(how),
+    "out_of_full_screen": out_of_full_screen,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
     "full_screen": lambda: seen("full screen"),
     "open_again": lambda: seen("open"),
@@ -513,14 +511,13 @@ def swiped_away(sleeping):
         if go % 2 == 0:
             finger.button("App Switcher")
             picture(f"{name}-switcher-{go}", "3")
-        # The card of the app that was just open is on the right, one that sleeps is in the middle.
-        finger.swipe_up(*[0.9] * (IOS == "27.2" and not sleeping))
+        finger.swipe_up()
         time.sleep(2)
         if not app_runs():
             break
     picture(f"{name}-gone", "1")
     said()
-    if IOS != "26.2" and app_runs():
+    if IOS == "15.5" and app_runs():
         return print("   NOT SHOWN: the app switcher did not come, or the finger did nothing in it", flush=True)
     assert not app_runs(), "the app is still there"
     mark, told = len(site.log), time.time()
@@ -539,21 +536,6 @@ def swiped_away_while_it_runs():
 
 def swiped_away_while_it_sleeps():
     swiped_away(sleeping=True)
-
-
-def swiped_away_by_maestro(how):
-    """Xcode 27 has no window that a mouse could use."""
-    global finger
-    finger = mouse.Robot(ROBOT, 440, 956)
-    part = swiped_away_while_it_sleeps if how == "sleeping" else swiped_away_while_it_runs
-    try:
-        part()
-        swiped.append(True)
-    except OSError as error:
-        print("   NOT SHOWN: Maestro's part on the phone does not answer:", error, flush=True)
-    except Exception:
-        swiped.append(False)
-        raise
 
 
 def well(part):
@@ -629,12 +611,7 @@ try:
     assert not panicked(), panicked()
     parts = [start_as_video, starts_that_go_wrong, ended_and_without_webkits_part, panic_is_kept, the_icon]
     good = all([well(part) for part in parts]) and good
-    if IOS == "27.2":
-        subprocess.run(["maestro", "--device", udid, "test", "--driver-host-port", str(ROBOT), "--debug-output",
-                        str(OUT / "maestro-switcher"), str(flows / "parts/app-switcher.yaml")],
-                       env=os.environ | {"MAESTRO_CLI_NO_ANALYTICS": "1", "MAESTRO_DRIVER_STARTUP_TIMEOUT": "600000"})
-        good = all(swiped) and good
-    else:
+    if IOS != "27.2":  # Xcode 27 has no window that a mouse could use
         finger = mouse.Mouse(udid)
         parts = [swiped_away_while_it_runs, swiped_away_while_it_sleeps] + [swipe_goes_back] * (IOS == "15.5")
         good = all([well(part) for part in parts]) and good

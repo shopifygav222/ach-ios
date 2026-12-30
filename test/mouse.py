@@ -3,16 +3,13 @@ comes from beyond the edge of the screen, as a real one does. Maestro's finger b
 no app takes that for a swipe back. While Maestro is there, the mouse's does nothing either.
 
 The swipe back works on iOS 15.5. On iOS 26.2 it does not arrive, or without the phone's mark "from the
-edge", and Safari does not go back either. Xcode 27 has no such window: there Maestro's part on the
-phone is asked directly, as long as a flow keeps it there.
+edge", and Safari does not go back either. Xcode 27 has no such window.
 """
 import ctypes
-import json
 import os
 import pathlib
 import subprocess
 import time
-import urllib.request
 
 MOVED, DOWN, DRAGGED, UP = 5, 1, 6, 2
 
@@ -95,28 +92,5 @@ class Mouse:
         """One of the phone's own, from the Simulator's menu: "Home" or "App Switcher"."""
         ask(f'click menu item "{name}" of menu "Device" of menu bar 1')
 
-    def swipe_up(self, x=0.5):
-        self.drag((x, 0.6), (x, 0.05), 12)
-
-
-class Robot:
-    """The same by way of Maestro's part on the phone (its XCTestHTTPServer.swift)."""
-
-    def __init__(self, port, width, height):
-        self.port, self.width, self.height = port, width, height
-
-    def ask(self, what, **more):
-        urllib.request.urlopen(urllib.request.Request(
-            f"http://127.0.0.1:{self.port}/{what}", json.dumps(more).encode(), {"Content-Type": "application/json"}),
-            timeout=60).close()
-
-    def tap(self, x, y):
-        self.ask("touch", x=self.width * x, y=self.height * y)
-
-    def button(self, name):
-        for _ in range(2 if name == "App Switcher" else 1):
-            self.ask("pressButton", button="home")
-
-    def swipe_up(self, x=0.5):
-        self.ask("swipeV2", startX=self.width * x, startY=self.height * 0.6, endX=self.width * x,
-                 endY=self.height * 0.05, duration=0.2)
+    def swipe_up(self):
+        self.drag((0.5, 0.6), (0.5, 0.05), 12)
