@@ -26,7 +26,7 @@ use objc2_ui_kit::{
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 
 use crate::{
-    dialog,
+    dialog, moment,
     names::file_name,
     screen::{ACCENT, PANEL, button, paragraph},
     web::WebScreen,
@@ -170,12 +170,21 @@ impl Downloads {
             )
         };
         self.ivars().offering.set(true);
+        moment(&format!(
+            "offers {}",
+            urls.iter()
+                .filter_map(|url| url.lastPathComponent())
+                .map(|it| it.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
         let this = self.retain();
         let closed = RcBlock::new(
             move |_kind: *mut UIActivityType, _done: Bool, _items: *mut NSArray, _error: *mut NSError| {
                 for file in &files {
                     let _ = fs::remove_file(file);
                 }
+                moment("the sheet is gone");
                 this.ivars().offering.set(false);
                 this.offer();
             },

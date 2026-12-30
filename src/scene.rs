@@ -3,19 +3,21 @@
 use std::{cell::OnceCell, fs};
 
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Allocated, Retained},
     runtime::{AnyObject, Bool},
 };
-use objc2_foundation::{
-    NSDictionary, NSMutableDictionary, NSObject, NSObjectProtocol, NSString, NSURL, NSUserActivity, ns_string,
-};
+use objc2_foundation::{NSMutableDictionary, NSObject, NSObjectProtocol, NSString, NSURL, ns_string};
 use objc2_ui_kit::{
-    UIApplicationShortcutItem, UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate,
-    UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
+    UIApplication, UIApplicationShortcutItem, UIResponder, UIScene, UISceneConnectionOptions,
+    UISceneDelegate, UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 
-use crate::{address, crash, library, moment, screen::BACKGROUND, web::WebScreen};
+use crate::{
+    address, crash, library, moment,
+    screen::BACKGROUND,
+    web::{Note, WebScreen},
+};
 
 define_class!(
     /// Named in Info.plist (`UISceneDelegateClassName`).
@@ -47,7 +49,7 @@ define_class!(
             #[cfg(debug_assertions)]
             assert!(!std::env::args().any(|a| a == "-panic"), "asked to");
 
-            let state = took_with_it(session);
+            let page = took_with_it(session);
             let change = options.shortcutItem().is_some();
             if let Some(note) = crash::note() {
                 let next = window.clone();
@@ -55,7 +57,7 @@ define_class!(
                 window.setRootViewController(Some(&crash::screen(note, go_on, mtm)));
                 window.makeKeyAndVisible();
             } else {
-                first_screen(&window, state, change, mtm);
+                first_screen(&window, page, change, mtm);
             }
             moment("its window is there");
         }
@@ -72,24 +74,12 @@ define_class!(
             if let Some(web) = self.web() {
                 web.went_away();
             }
-            let note = self.note(scene);
+            let note = self.web().and_then(|web| web.leave_note(&scene.session().persistentIdentifier()));
             moment(&format!("the app leaves the screen, with a page to come back to: {}", note.is_some()));
-            let path = library(NOTE);
-            match (note, NSURL::from_file_path(&path)) {
+            match (note, NSURL::from_file_path(library(NOTE))) {
                 (Some(note), Some(file)) => drop(unsafe { note.writeToURL_error(&file) }),
-                _ => drop(fs::remove_file(path)),
+                _ => forget(),
             }
-        }
-
-        /// iOS asks for the same, to hand it back if it ends the app itself.
-        #[unsafe(method_id(stateRestorationActivityForScene:))]
-        fn state(&self, scene: &UIScene) -> Option<Retained<NSUserActivity>> {
-            moment("iOS asks for a note");
-            self.note(scene).map(|note| {
-                let activity = NSUserActivity::initWithActivityType(NSUserActivity::alloc(), ns_string!("page"));
-                unsafe { activity.setUserInfo(Some(note.cast_unchecked())) };
-                activity
-            })
         }
     }
 
@@ -114,49 +104,55 @@ impl SceneDelegate {
     fn web(&self) -> Option<Retained<WebScreen>> {
         self.ivars().get()?.rootViewController()?.downcast::<WebScreen>().ok()
     }
-
-    /// Where the app is, for the next start.
-    fn note(&self, scene: &UIScene) -> Option<Retained<Note>> {
-        self.web()?.leave_note(&scene.session().persistentIdentifier())
-    }
 }
 
-type Note = NSDictionary<NSString, AnyObject>;
-
-/// Our own copy of it, in the Library folder: not every iOS hands back what it was given.
+/// The page to come back to, in the Library folder. iOS offers to keep such a note itself, but 26.2 does
+/// not hand it back, and 27.2 sometimes hands back an old one.
 const NOTE: &str = "page.plist";
 
-/// The page to come back to, if iOS ended the app while it was away. When the app is swiped away in
-/// the app switcher, iOS gives it a new window the next time, and the note is for the old one.
-fn took_with_it(session: &UISceneSession) -> Option<Retained<NSDictionary>> {
-    let path = library(NOTE);
-    let ours = NSURL::from_file_path(&path).and_then(|file| unsafe {
+pub fn forget() {
+    let _ = fs::remove_file(library(NOTE));
+}
+
+/// What was noted when the app went away, if iOS ended it since.
+fn took_with_it(session: &UISceneSession) -> Option<Retained<Note>> {
+    let note = NSURL::from_file_path(library(NOTE)).and_then(|file| unsafe {
         NSMutableDictionary::<NSString, AnyObject>::dictionaryWithContentsOfURL(&file)
     });
-    let _ = fs::remove_file(path); // for one start only: if that one fails, the next begins anew
-    let there = ours.is_some();
-    let ours = ours.filter(|note| {
+    forget(); // for one start only: if that one fails, the next begins anew
+    let there = note.is_some();
+    let note = note.filter(|note| {
         let window = note.objectForKey(ns_string!("window"));
         window.is_some_and(|window| window.downcast_ref() == Some(&*session.persistentIdentifier()))
     });
-    let theirs = session.stateRestorationActivity().and_then(|activity| activity.userInfo());
-    moment(&format!(
-        "our own note is there: {there}, for this window: {}; iOS hands one back: {}",
-        ours.is_some(),
-        theirs.is_some()
-    ));
-    ours.map(|note| unsafe { Retained::cast_unchecked(note) }).or(theirs)
+    moment(&format!("a note is there: {there}, for this window: {}", note.is_some()));
+    note.map(Retained::into_super)
+}
+
+/// The app has just opened at the page of a note, and now iOS says that it had been swiped away.
+pub fn begin_anew(app: &UIApplication) {
+    let Some(scene) = app.connectedScenes().anyObject() else { return };
+    let Some(delegate) = scene.delegate() else { return };
+    let Some(delegate) = AsRef::<AnyObject>::as_ref(&*delegate).downcast_ref::<SceneDelegate>() else {
+        return;
+    };
+    if let (Some(web), Some(window)) = (delegate.web(), delegate.ivars().get())
+        && web.just_reopened()
+    {
+        web.let_go();
+        first_screen(window, None, false, delegate.mtm());
+    }
 }
 
 /// The server's page, or before all else the question where that is.
 fn first_screen(
     window: &Retained<UIWindow>,
-    state: Option<Retained<NSDictionary>>,
+    note: Option<Retained<Note>>,
     change: bool,
     mtm: MainThreadMarker,
 ) {
     if let Some(site) = address::saved() {
-        let web = WebScreen::new(site, state, mtm);
+        let web = WebScreen::new(site, note, mtm);
         window.setRootViewController(Some(&web));
         window.makeKeyAndVisible();
         if change {

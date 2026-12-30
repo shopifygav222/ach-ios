@@ -44,6 +44,9 @@ use crate::{
     site::Site,
 };
 
+/// See `leave_note`.
+pub type Note = NSDictionary<NSString, AnyObject>;
+
 /// How many seconds a page may take to begin, once it is asked for.
 const PATIENCE: f64 = 20.0;
 
@@ -112,6 +115,8 @@ pub struct Inner {
     downloads: OnceCell<Retained<Downloads>>,
     /// Whether there is a page.
     arrived: Cell<bool>,
+    /// When it opened at the page of a note.
+    reopened: Cell<Option<Instant>>,
     /// Addresses that brought an error, or the page that asks to be paired: none to come back to.
     bad: RefCell<HashSet<String>>,
     /// What "Try again" asks for: the last page that was wanted.
@@ -371,12 +376,13 @@ define_class!(
 
 impl WebScreen {
     /// `state`: what `leave_note` gave before iOS ended the app in the background.
-    pub fn new(site: Site, state: Option<Retained<NSDictionary>>, mtm: MainThreadMarker) -> Retained<Self> {
+    pub fn new(site: Site, note: Option<Retained<Note>>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Inner {
             site,
             web: OnceCell::new(),
             downloads: OnceCell::new(),
             arrived: Cell::new(false),
+            reopened: Cell::new(None),
             bad: RefCell::default(),
             wanted: RefCell::new(None),
             curtain: RefCell::new(None),
@@ -398,7 +404,7 @@ impl WebScreen {
         this.close_curtain();
         let _ = this.ivars().downloads.set(Downloads::new(&this, mtm));
 
-        if !state.is_some_and(|note| this.come_back(&note)) {
+        if !note.is_some_and(|note| this.come_back(&note)) {
             this.first_page();
         }
         this
@@ -406,7 +412,7 @@ impl WebScreen {
 
     /// To the page of the note, if that is one of this server's. WebKit knows the way back from there
     /// too, and how far it was scrolled. If it does not take its part of the note, the address is left.
-    fn come_back(&self, note: &NSDictionary) -> bool {
+    fn come_back(&self, note: &Note) -> bool {
         let address = note.objectForKey(ns_string!("address")).and_then(|it| it.downcast::<NSString>().ok());
         let Some(address) = address.filter(|address| self.ivars().site.has(&address.to_string())) else {
             return false;
@@ -415,6 +421,7 @@ impl WebScreen {
             unsafe { self.web().set_state(&state) };
         }
         let taken = self.web().url().is_some();
+        self.ivars().reopened.set(Some(Instant::now()));
         moment(if taken { "back to the page, by WebKit" } else { "back to the page, by its address" });
         if !taken && let Some(url) = NSURL::URLWithString(&address) {
             self.load(&url);
@@ -436,7 +443,7 @@ impl WebScreen {
             );
             let page = configuration.userContentController();
             page.addUserScript(&script);
-            // This holds on to us, as we do to the web view: `change_address` lets go of it.
+            // This holds on to us, as we do to the web view, until `let_go`.
             page.addScriptMessageHandler_name(ProtocolObject::from_ref(self), ns_string!("haptic"));
             page.addScriptMessageHandler_name(ProtocolObject::from_ref(self), ns_string!("ready"));
         }
@@ -530,6 +537,7 @@ impl WebScreen {
         let attached = http
             .and_then(|http| http.valueForHTTPHeaderField(ns_string!("Content-Disposition")))
             .is_some_and(|value| value.to_string().to_ascii_lowercase().starts_with("attachment"));
+        moment(&format!("an answer: {}", answer.MIMEType().unwrap_or_default()));
         if main && self.ivars().gave_up.get() {
             return WKNavigationResponsePolicy::Cancel;
         }
@@ -810,18 +818,27 @@ impl WebScreen {
         let done = move |site: Site| {
             address::save(&site);
             let Some(window) = this.view().and_then(|view| view.window()) else { return };
-            let page = unsafe { this.web().configuration().userContentController() };
-            for name in [ns_string!("haptic"), ns_string!("ready")] {
-                unsafe { page.removeScriptMessageHandlerForName(name) };
-            }
+            this.let_go();
             // A new screen, so that no swipe goes back to a page of the server before.
             window.setRootViewController(Some(&WebScreen::new(site, None, this.mtm())));
         };
         address::change(self, &self.ivars().site, done, self.mtm());
     }
 
+    /// Before another screen takes its place. The page holds on to us, as we do to it.
+    pub fn let_go(&self) {
+        let page = unsafe { self.web().configuration().userContentController() };
+        for name in [ns_string!("haptic"), ns_string!("ready")] {
+            unsafe { page.removeScriptMessageHandlerForName(name) };
+        }
+    }
+
+    pub fn just_reopened(&self) -> bool {
+        self.ivars().reopened.get().is_some_and(|then| then.elapsed() < Duration::from_secs(10))
+    }
+
     /// The page to come back to if iOS ends the app while it is away, and the window it is for.
-    pub fn leave_note(&self, window: &NSString) -> Option<Retained<NSDictionary<NSString, AnyObject>>> {
+    pub fn leave_note(&self, window: &NSString) -> Option<Retained<Note>> {
         // Not `url`: that may be a page which has been asked for and is not there yet.
         let there = || unsafe { self.web().way_here().currentItem().map(|page| page.URL()) };
         let wanted = || self.ivars().wanted.borrow().clone();

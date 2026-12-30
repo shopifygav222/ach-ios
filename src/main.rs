@@ -19,8 +19,10 @@ use std::{
 };
 
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};
-use objc2_foundation::{NSHomeDirectory, NSObject, NSObjectProtocol, NSString};
-use objc2_ui_kit::{UIApplication, UIApplicationDelegate, UIInterfaceOrientationMask, UIResponder, UIWindow};
+use objc2_foundation::{NSHomeDirectory, NSObject, NSObjectProtocol, NSSet, NSString};
+use objc2_ui_kit::{
+    UIApplication, UIApplicationDelegate, UIInterfaceOrientationMask, UIResponder, UISceneSession, UIWindow,
+};
 
 define_class!(
     #[unsafe(super(UIResponder, NSObject))]
@@ -40,6 +42,21 @@ define_class!(
             _window: Option<&UIWindow>,
         ) -> UIInterfaceOrientationMask {
             UIInterfaceOrientationMask::AllButUpsideDown
+        }
+
+        /// The app is swiped away in the app switcher, and still runs.
+        #[unsafe(method(applicationWillTerminate:))]
+        fn ends(&self, _app: &UIApplication) {
+            moment("the app is told that it ends");
+            scene::forget();
+        }
+
+        /// It was swiped away. If it did not run then, iOS says so at the next start.
+        #[unsafe(method(application:didDiscardSceneSessions:))]
+        fn swiped_away(&self, app: &UIApplication, _windows: &NSSet<UISceneSession>) {
+            moment("the app is told that it was swiped away");
+            scene::forget();
+            scene::begin_anew(app);
         }
     }
 );
