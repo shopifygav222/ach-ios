@@ -75,11 +75,14 @@ define_class!(
                 web.went_away();
             }
             let note = self.web().and_then(|web| web.leave_note(&scene.session().persistentIdentifier()));
-            moment(&format!("the app leaves the screen, with a page to come back to: {}", note.is_some()));
-            match (note, NSURL::from_file_path(library(NOTE))) {
-                (Some(note), Some(file)) => drop(unsafe { note.writeToURL_error(&file) }),
-                _ => forget(),
+            let left = match (note, NSURL::from_file_path(library(NOTE))) {
+                (Some(note), Some(file)) => unsafe { note.writeToURL_error(&file) }.is_ok(),
+                _ => false,
+            };
+            if !left {
+                forget(); // the one from before is for another page
             }
+            moment(&format!("the app leaves the screen, with a page to come back to: {left}"));
         }
     }
 
