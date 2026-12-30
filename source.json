@@ -15,6 +15,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "0.1.2",
+          "buildVersion": "2",
+          "minOSVersion": "15.0",
+          "size": 283330,
+          "sha256": "5a380fc8d41781278d552900d50f2faa1e1996606c71968771cb188fb630d573",
+          "date": "2026-12-30T06:42:35Z",
+          "localizedDescription": "The real app. The first start asks for your server's address, once. Then pair it with a code, like a browser. After that it opens straight into your apps.\nTo change the address later: press and hold the app's icon.\nThe icon is a honey bolt on dark now.",
+          "downloadURL": "https://github.com/shopifygav222/ach-ios/releases/download/v0.1.2/app.ipa"
+        },
+        {
           "version": "0.1.1",
           "buildVersion": "1",
           "minOSVersion": "15.0",
