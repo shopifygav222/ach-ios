@@ -25,8 +25,8 @@ use objc2_ui_kit::{
     UIApplicationState, UIButton, UIColor, UIContextMenuConfiguration, UIFontTextStyleTitle1, UIImage,
     UIImageSymbolConfiguration, UIImageView, UIImpactFeedbackGenerator, UIImpactFeedbackStyle, UIMenu,
     UIMenuElement, UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
-    UIScrollViewContentInsetAdjustmentBehavior, UIScrollViewDelegate, UIView, UIViewAnimationOptions,
-    UIViewAutoresizing, UIViewContentMode, UIViewController,
+    UIScrollViewContentInsetAdjustmentBehavior, UIScrollViewDelegate, UIScrollViewIndicatorStyle, UIView,
+    UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
 };
 use objc2_web_kit::{
     WKBackForwardList, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -504,7 +504,13 @@ impl WebScreen {
     fn cover_clock(&self) {
         let (Some(web), Some(strip)) = (self.ivars().web.get(), self.ivars().strip.get()) else { return };
         let Some(view) = self.view() else { return };
-        let seen = web.scroll_view().bounds(); // begins as far down as the page is scrolled
+        let scroll = web.scroll_view();
+        // For a web view that lets the ground through WebKit takes the black scroll bar, on iOS 15 with
+        // every page anew. On our ground nobody would see it.
+        if scroll.indicatorStyle() != UIScrollViewIndicatorStyle::White {
+            scroll.setIndicatorStyle(UIScrollViewIndicatorStyle::White);
+        }
+        let seen = scroll.bounds(); // begins as far down as the page is scrolled
         strip.setFrame(CGRect::new(seen.origin, CGSize::new(seen.size.width, view.safeAreaInsets().top)));
         strip.setAlpha((seen.origin.y / 12.0).clamp(0.0, 1.0));
     }
