@@ -64,11 +64,6 @@
 			<string>network</string>
 		</dict>
 	</array>
-	<!-- What iOS keeps when it ends the app in the background: the page that was open -->
-	<key>NSUserActivityTypes</key>
-	<array>
-		<string>page</string>
-	</array>
 	<!-- Without it an iPhone holds the app at 60 pictures a second -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
