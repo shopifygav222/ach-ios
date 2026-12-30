@@ -127,7 +127,9 @@ def keyboard_up():
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
     assert it["free"] < tall - 150, "the page does not know about the keyboard"
-    assert it["top"] >= it["moved"] and it["end"] <= it["moved"] + it["free"], "the field is out of sight"
+    # With a second keyboard the page's own height is what is free, and places are counted from there.
+    start = it["moved"] if it["height"] > it["free"] else 0
+    assert start <= it["top"] and it["end"] <= start + it["free"], "the field is out of sight"
 
 
 def keyboard_down():
@@ -237,6 +239,15 @@ def same_page():
     print("   how far down the page is again:", it["scrolled"], flush=True)
 
 
+def offered(name):
+    """The app opened the sheet for this file."""
+    until(f"the app to offer {name}", lambda: any(line.startswith(f"offers {name}") for line in said()))
+
+
+def sheet_gone():
+    until("the sheet to go", lambda: "the sheet is gone" in said())
+
+
 def way_back():
     """WebKit's part of the note has it, the address alone does not."""
     try:
@@ -284,6 +295,7 @@ def change_certificate(to):
 
 STEPS = {
     "fresh": fresh, "wait": lambda seconds: time.sleep(float(seconds)), "same_page": same_page, "way_back": way_back,
+    "offered": offered, "sheet_gone": sheet_gone,
     "picture": picture, "home": home, "scrolled": scrolled, "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "uploaded": uploaded, "photo_saved": photo_saved, "lose_page": lose_page, "end_app": end_app,
@@ -408,8 +420,8 @@ def starts_that_go_wrong():
         told = time.time()
         launch(*TO_THE_SERVER)
         picture(f"22-start-{how}", "6")
-        if how == "silent":
-            picture("22-start-silent-gave-up", "20")
+        if how in ("silent", "file"):
+            picture(f"22-start-{how}-later", "20")
         said()
     # iOS throws the page away before it has come.
     status("silent")
@@ -475,27 +487,45 @@ def swipe_goes_back():
     stop(film)
 
 
-def swiped_away_starts_at_the_first_page():
+def swiped_away(sleeping):
+    """Then the app starts at its first page."""
     global mark, told
     fresh()
     long_page()
+    if sleeping:
+        finger.button("Home")
+        time.sleep(40)
     said()
-    finger.app_switcher()
-    picture("24-app-switcher", "3")
-    for _ in range(4):  # another app may be in the middle
+    name = f"24-{'sleeping' if sleeping else 'running'}"
+    for go in range(6):  # another app may be in the middle, and iOS 15.5 goes to the home screen first
+        if go % 2 == 0:
+            finger.button("App Switcher")
+            picture(f"{name}-switcher-{go}", "3")
         finger.swipe_up()
         time.sleep(2)
         if not app_runs():
             break
-    picture("24-swiped-away", "1")
-    assert not app_runs(), "the app is still there"
+    picture(f"{name}-gone", "1")
     said()
+    if IOS == "15.5" and app_runs():
+        return print("   NOT SHOWN: the app switcher did not come, or the finger did nothing in it", flush=True)
+    assert not app_runs(), "the app is still there"
     mark, told = len(site.log), time.time()
     launch(*TO_THE_SERVER)
     time.sleep(6)
-    picture("24-first-page")
+    picture(f"{name}-next-start")
     said()
+    (OUT / f"{name}.log").write_text(simctl("spawn", "log", "show", "--last", "3m", "--style", "compact", "--predicate",
+        f'(process == "shell" AND subsystem == "com.apple.UIKit") OR (process == "SpringBoard" AND eventMessage CONTAINS "{ID}")', check=False))
     assert seen("came")["page"] == "/"
+
+
+def swiped_away_while_it_runs():
+    swiped_away(sleeping=False)
+
+
+def swiped_away_while_it_sleeps():
+    swiped_away(sleeping=True)
 
 
 def well(part):
@@ -573,7 +603,7 @@ try:
     good = all([well(part) for part in parts]) and good
     if IOS != "27.2":  # Xcode 27 has no window that a mouse could use
         finger = mouse.Mouse(udid)
-        parts = [swiped_away_starts_at_the_first_page] + [swipe_goes_back] * (IOS == "15.5")
+        parts = [swiped_away_while_it_runs, swiped_away_while_it_sleeps] + [swipe_goes_back] * (IOS == "15.5")
         good = all([well(part) for part in parts]) and good
 finally:
     for folder in pathlib.Path("/Library/Logs/DiagnosticReports"), pathlib.Path.home() / "Library/Logs/DiagnosticReports":

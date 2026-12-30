@@ -1,7 +1,9 @@
 # Away with the sheet: with its cross on iOS 15, else with a tap above it. On newer ones Maestro takes a
-# thing in the sheet to be as far from the top of the screen as it is from the top of the sheet.
+# thing in the sheet to be as far from the top of the screen as it is from the top of the sheet, or does
+# not see the sheet at all. So the app says itself when it comes and goes.
 appId: io.github.shopifygav222.shell
 ---
+- runScript: { file: ../do.js, env: { DO: "wait/3" } }
 - runFlow: { when: { true: "${OLD == 'yes'}" }, commands: [ tapOn: "Close" ] }
 - runFlow: { when: { true: "${OLD != 'yes'}" }, commands: [ tapOn: { point: "30%,12%" } ] }
-- extendedWaitUntil: { notVisible: "Copy|Save Image|Save to Files", timeout: 30000 }
+- runScript: { file: ../do.js, env: { DO: "sheet_gone" } }

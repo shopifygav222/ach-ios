@@ -137,10 +137,10 @@ SAVE = """<h1>Saving</h1>
 <button onclick="blob()">Save text</button>
 <a href="/picture.png" download="new window.png" target="_blank" rel="noopener">Save from a new window</a>
 <button onclick="open('/picture.png', '_blank', 'noopener')">Open original</button>
-<button onclick="hidden.submit()">Save project</button>
+<button onclick="project.submit()">Save project</button>
 <a href="/big.bin" download>Save big file</a>
 <a href="/gone.png" download>Save missing file</a>
-<form id="hidden" method="post" action="/project" target="frame" style="display:none"><input name="n" value="1"></form>
+<form id="project" method="post" action="/project" target="frame" style="display:none"><input name="n" value="1"></form>
 <iframe name="frame" style="display:none"></iframe>
 <script>
   function blob() {

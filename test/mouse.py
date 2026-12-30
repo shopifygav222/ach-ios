@@ -88,8 +88,9 @@ class Mouse:
     def swipe_from_the_left(self):
         self.drag((-0.01, 0.7), (0.8, 0.7), 24)
 
-    def app_switcher(self):
-        ask('click menu item "App Switcher" of menu "Device" of menu bar 1')
+    def button(self, name):
+        """One of the phone's own, from the Simulator's menu: "Home" or "App Switcher"."""
+        ask(f'click menu item "{name}" of menu "Device" of menu bar 1')
 
     def swipe_up(self):
         self.drag((0.5, 0.6), (0.5, 0.05), 12)

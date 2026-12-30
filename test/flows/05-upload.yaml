@@ -12,5 +12,5 @@ appId: io.github.shopifygav222.shell
 # see the page for minutes after this, though it stood on the screen. So the way back is by its place too.
 - runScript: { file: do.js, env: { DO: "uploaded" } }
 - runScript: { file: do.js, env: { DO: "picture/05-uploaded" } }
-- tapOn: { point: "83%,8.5%" }
+- tapOn: { point: "83%,9%" }
 - runScript: { file: do.js, env: { DO: "came_home" } }

@@ -24,23 +24,25 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Saving"
 - tapOn: "Save picture"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save Image" } }
-- runScript: { file: do.js, env: { DO: "picture/06-sheet/1" } }
+- runScript: { file: do.js, env: { DO: "offered/picture.png" } }
+- runScript: { file: do.js, env: { DO: "picture/06-sheet/3" } }
 - runFlow: parts/save-image.yaml
 - runScript: { file: do.js, env: { DO: "photo_saved" } }
+- runScript: { file: do.js, env: { DO: "sheet_gone" } }
 - extendedWaitUntil: { visible: "Save text", timeout: 60000 }
 - tapOn: "Save text"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Copy|Save to Files" } }
-- runScript: { file: do.js, env: { DO: "picture/06-text/1" } }
+- runScript: { file: do.js, env: { DO: "offered/notes.txt" } }
+- runScript: { file: do.js, env: { DO: "picture/06-text/3" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save from a new window"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save Image" } }
+- runScript: { file: do.js, env: { DO: "offered/new" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Open original"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Save Image" } }
+- runScript: { file: do.js, env: { DO: "offered/picture" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save project"
-- runFlow: { file: parts/sheet.yaml, env: { WHAT: "Copy|Save to Files" } }
+- runScript: { file: do.js, env: { DO: "offered/project.zip" } }
+- runScript: { file: do.js, env: { DO: "picture/06-project/3" } }
 - runFlow: parts/close-sheet.yaml
 - tapOn: "Save missing file"
 - extendedWaitUntil: { visible: "The download did not finish", timeout: 60000 }
