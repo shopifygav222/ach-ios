@@ -120,7 +120,9 @@ def home():
 
 
 def scrolled():
-    assert seen("scrolled")["scrolled"] > 200
+    """The page before may have told its own place last."""
+    while seen("scrolled")["scrolled"] <= 200:
+        pass
 
 
 def at_top():
