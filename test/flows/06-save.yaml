@@ -6,18 +6,15 @@ appId: io.github.shopifygav222.shell
 - longPressOn: "Text link"
 - runScript: { file: do.js, env: { DO: "picture/06-hold-text-link/1" } }
 - assertNotVisible: "Open.*|Copy.*|Share.*|Add to Reading List"
-# Press and hold a picture: iOS itself offers to save it.
+# Press and hold a picture: iOS itself offers to save it. Nothing in the menu passes on an address.
 - longPressOn: "Loose picture"
-- extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
-- runScript: { file: do.js, env: { DO: "picture/06-hold-picture/1" } }
+- runFlow: { file: parts/picture-menu.yaml, env: { PICTURE: "06-hold-picture" } }
 - tapOn: { point: "4%,92%" }
 - longPressOn: "Picture in a button"
-- runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-button/1" } }
+- runFlow: { file: parts/picture-menu.yaml, env: { PICTURE: "06-hold-picture-in-button" } }
 - tapOn: { point: "4%,92%" }
 - longPressOn: "Picture in a link"
-- extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
-- runScript: { file: do.js, env: { DO: "picture/06-hold-picture-in-link/1" } }
-- assertNotVisible: "Open.*|Copy Link|Add to Reading List|Hide preview|localhost"
+- runFlow: { file: parts/picture-menu.yaml, env: { PICTURE: "06-hold-picture-in-link" } }
 - tapOn: "(Save|Add) to Photos"
 - tapOn: { text: "Allow|OK", optional: true }
 - runScript: { file: do.js, env: { DO: "photo_saved" } }

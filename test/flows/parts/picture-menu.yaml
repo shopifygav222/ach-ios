@@ -1,0 +1,7 @@
+# The menu of a held picture: only what is about the picture itself (`picture_menu` in web.rs).
+appId: io.github.shopifygav222.shell
+---
+- extendedWaitUntil: { visible: "(Save|Add) to Photos", timeout: 60000 }
+- runScript: { file: ../do.js, env: { DO: "picture/${PICTURE}/1" } }
+- assertNotVisible: "Open.*|Share.*|Copy|Copy Link|Look Up|Add to Reading List|Hide preview|localhost"
+- assertVisible: "(Save|Add) to Photos"

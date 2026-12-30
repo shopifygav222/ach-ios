@@ -305,44 +305,28 @@ define_class!(
         }
 
         /// Asked when a link is pressed and held that has a picture under the finger; for others page.js
-        /// says no. Left to WebKit, it would get Safari's preview of where the link leads, and "Open
-        /// Link". It gets the three things that a picture without a link gets. WebKit does them.
+        /// says no.
         #[unsafe(method(webView:contextMenuConfigurationForElement:completionHandler:))]
-        fn picture_menu(
+        fn linked_picture_held(
             &self,
             _web: &WebView,
             _element: &AnyObject,
             done: &DynBlock<dyn Fn(*mut UIContextMenuConfiguration)>,
         ) {
-            let mtm = self.mtm();
-            let menu = RcBlock::new(move |offered: NonNull<NSArray<UIMenuElement>>| {
-                let offered = unsafe { offered.as_ref() }.to_vec();
-                let named = |name: &&NSString| {
-                    let is = |it: &UIMenuElement| {
-                        it.downcast_ref::<UIAction>().is_some_and(|action| &*action.identifier() == *name)
-                    };
-                    offered.iter().find(|it| is(it)).cloned()
-                };
-                let ours = [
-                    ns_string!("WKElementActionTypeShare"),
-                    ns_string!("WKElementActionTypeSaveImage"),
-                    ns_string!("WKElementActionTypeCopy"),
-                ];
-                let parts: Vec<_> = ours.iter().filter_map(named).collect();
-                Retained::autorelease_ptr(UIMenu::menuWithChildren(
-                    &NSArray::from_retained_slice(&parts),
-                    mtm,
-                ))
-            });
-            let menu = unsafe {
-                UIContextMenuConfiguration::configurationWithIdentifier_previewProvider_actionProvider(
-                    None,
-                    ptr::null_mut(),
-                    RcBlock::as_ptr(&menu),
-                    mtm,
-                )
-            };
-            done.call((Retained::as_ptr(&menu).cast_mut(),));
+            done.call((Retained::as_ptr(&picture_menu(self.mtm())).cast_mut(),));
+        }
+    }
+
+    impl WebScreen {
+        /// The same for a picture that is not in a link. Apple does not document this one.
+        #[unsafe(method(_webView:contextMenuConfigurationForElement:completionHandler:))]
+        fn picture_held(
+            &self,
+            _web: &WebView,
+            _element: &AnyObject,
+            done: &DynBlock<dyn Fn(*mut UIContextMenuConfiguration)>,
+        ) {
+            done.call((Retained::as_ptr(&picture_menu(self.mtm())).cast_mut(),));
         }
     }
 
@@ -371,6 +355,30 @@ define_class!(
         }
     }
 );
+
+/// Of what WebKit offers for a held picture, only what is about the picture itself. "Share", "Copy" and
+/// "Look Up" pass on its address, or that of its link, and with it where the server is.
+fn picture_menu(mtm: MainThreadMarker) -> Retained<UIContextMenuConfiguration> {
+    let menu = RcBlock::new(move |offered: NonNull<NSArray<UIMenuElement>>| {
+        let ours = |it: &Retained<UIMenuElement>| {
+            it.downcast_ref::<UIAction>().is_some_and(|action| {
+                let name = action.identifier();
+                &*name == ns_string!("WKElementActionTypeSaveImage")
+                    || &*name == ns_string!("WKElementActionTypeCopySubject")
+            })
+        };
+        let parts: Vec<_> = unsafe { offered.as_ref() }.to_vec().into_iter().filter(ours).collect();
+        Retained::autorelease_ptr(UIMenu::menuWithChildren(&NSArray::from_retained_slice(&parts), mtm))
+    });
+    unsafe {
+        UIContextMenuConfiguration::configurationWithIdentifier_previewProvider_actionProvider(
+            None,
+            ptr::null_mut(),
+            RcBlock::as_ptr(&menu),
+            mtm,
+        )
+    }
+}
 
 impl WebScreen {
     /// `note`: what `leave_note` gave before iOS ended the app in the background.
