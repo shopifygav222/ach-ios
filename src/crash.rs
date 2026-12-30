@@ -10,11 +10,12 @@ use objc2::{MainThreadMarker, rc::Retained};
 use objc2_foundation::NSString;
 use objc2_ui_kit::{
     UIContentSizeCategoryAdjusting, UIEdgeInsets, UIFont, UIFontTextStyleBody, UIPasteboard, UITextView,
+    UIViewController,
 };
 
 use crate::{
     library,
-    screen::{PANEL, Place, Screen, TEXT, button, column, heading, relabel},
+    screen::{PANEL, Place, TEXT, button, column, empty, heading, relabel},
 };
 
 static NOTE: OnceLock<PathBuf> = OnceLock::new();
@@ -39,8 +40,8 @@ pub fn note() -> Option<String> {
     fs::read_to_string(NOTE.get()?).ok()
 }
 
-pub fn screen(note: String, go_on: impl Fn() + 'static, mtm: MainThreadMarker) -> Retained<Screen> {
-    let (screen, view) = Screen::new(mtm);
+pub fn screen(note: String, go_on: impl Fn() + 'static, mtm: MainThreadMarker) -> Retained<UIViewController> {
+    let (screen, view) = empty(mtm);
     let text = NSString::from_str(&note);
     let body = UITextView::new(mtm);
     body.setText(Some(&text));
@@ -50,6 +51,7 @@ pub fn screen(note: String, go_on: impl Fn() + 'static, mtm: MainThreadMarker) -
     body.setTextColor(Some(&TEXT.ui()));
     body.setBackgroundColor(Some(&PANEL.ui()));
     body.setTextContainerInset(UIEdgeInsets { top: 16.0, left: 12.0, bottom: 16.0, right: 12.0 });
+    body.heightAnchor().constraintGreaterThanOrEqualToConstant(120.0).setActive(true);
 
     let copy = move |button: &_| {
         unsafe { UIPasteboard::generalPasteboard().setString(Some(&text)) };

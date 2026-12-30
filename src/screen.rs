@@ -1,41 +1,25 @@
-//! What the app's own screens are made of: dark from the first frame, upright, and the system's
-//! own fonts and buttons.
+//! What the app's own screens are made of: dark from the first frame, and the system's own fonts and
+//! buttons.
 
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
-use objc2_foundation::{NSArray, NSObject, NSString};
+use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
+use objc2_foundation::{NSArray, NSString};
 use objc2_ui_kit::{
     NSLayoutConstraint, UIAction, UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
     UIContentSizeCategoryAccessibilityMedium, UIContentSizeCategoryAdjusting, UIFont, UIFontTextStyle,
-    UIFontTextStyleBody, UIFontTextStyleTitle2, UIInterfaceOrientationMask, UILabel, UILayoutConstraintAxis,
-    UIResponder, UIStackView, UIView, UIViewController,
+    UIFontTextStyleBody, UIFontTextStyleTitle2, UILabel, UILayoutConstraintAxis, UILayoutPriorityDefaultHigh,
+    UILayoutPriorityDefaultLow, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIStackView,
+    UIView, UIViewController,
 };
 
-define_class!(
-    #[unsafe(super(UIViewController, UIResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "Screen"]
-    pub struct Screen;
-
-    impl Screen {
-        #[unsafe(method(supportedInterfaceOrientations))]
-        fn orientations(&self) -> UIInterfaceOrientationMask {
-            UIInterfaceOrientationMask::Portrait
-        }
-    }
-);
-
-impl Screen {
-    /// An empty dark screen, and the view to put things into.
-    pub fn new(mtm: MainThreadMarker) -> (Retained<Self>, Retained<UIView>) {
-        let this = Self::alloc(mtm).set_ivars(());
-        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
-        let view = this.view().expect("a view controller makes its view");
-        view.setBackgroundColor(Some(&BACKGROUND.ui()));
-        (this, view)
-    }
+/// An empty dark screen, and the view to put things into.
+pub fn empty(mtm: MainThreadMarker) -> (Retained<UIViewController>, Retained<UIView>) {
+    let screen = UIViewController::new(mtm);
+    let view = screen.view().expect("a view controller makes its view");
+    view.setBackgroundColor(Some(&BACKGROUND.ui()));
+    (screen, view)
 }
 
 pub struct Color(u8, u8, u8);
@@ -62,7 +46,8 @@ pub enum Place {
     Fill,
 }
 
-/// Puts the parts under each other, clear of the clock and of the home bar.
+/// Puts the parts under each other, clear of the clock, the home bar and the keyboard. What has no room
+/// there, as on a small phone held sideways, can be scrolled to.
 pub fn column(view: &UIView, parts: Vec<Retained<UIView>>, place: Place, mtm: MainThreadMarker) {
     // Letters grow with the phone's text size, up to where the smallest iPhone still has room.
     view.setMaximumContentSizeCategory(Some(unsafe { UIContentSizeCategoryAccessibilityMedium }));
@@ -71,21 +56,61 @@ pub fn column(view: &UIView, parts: Vec<Retained<UIView>>, place: Place, mtm: Ma
     stack.setAxis(UILayoutConstraintAxis::Vertical);
     stack.setSpacing(16.0);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-    view.addSubview(&stack);
+    let room = UIScrollView::new(mtm);
+    room.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
+    room.setTranslatesAutoresizingMaskIntoConstraints(false);
+    room.addSubview(&stack);
+    view.addSubview(&room);
+
     let safe = view.safeAreaLayoutGuide();
+    let (all, seen) = (room.contentLayoutGuide(), room.frameLayoutGuide());
+    // As high as what is seen, and higher only if the parts need it.
+    let fits = all.heightAnchor().constraintEqualToAnchor(&seen.heightAnchor());
+    fits.setPriority(UILayoutPriorityDefaultLow);
     let mut rules = vec![
-        stack.leadingAnchor().constraintEqualToAnchor_constant(&safe.leadingAnchor(), 20.0),
-        stack.trailingAnchor().constraintEqualToAnchor_constant(&safe.trailingAnchor(), -20.0),
+        room.leadingAnchor().constraintEqualToAnchor(&view.leadingAnchor()),
+        room.trailingAnchor().constraintEqualToAnchor(&view.trailingAnchor()),
+        room.topAnchor().constraintEqualToAnchor(&safe.topAnchor()),
+        room.bottomAnchor().constraintEqualToAnchor(&view.keyboardLayoutGuide().topAnchor()),
+        all.widthAnchor().constraintEqualToAnchor(&seen.widthAnchor()),
+        all.heightAnchor().constraintGreaterThanOrEqualToAnchor(&seen.heightAnchor()),
+        fits,
+        stack.topAnchor().constraintGreaterThanOrEqualToAnchor_constant(&all.topAnchor(), 24.0),
+        stack.bottomAnchor().constraintLessThanOrEqualToAnchor_constant(&all.bottomAnchor(), -16.0),
+        match place {
+            Place::Top => stack.topAnchor().constraintEqualToAnchor_constant(&all.topAnchor(), 24.0),
+            Place::Middle => stack.centerYAnchor().constraintEqualToAnchor(&all.centerYAnchor()),
+            Place::Fill => stack.heightAnchor().constraintEqualToAnchor_constant(&all.heightAnchor(), -40.0),
+        },
     ];
-    if let Place::Middle = place {
-        rules.push(stack.centerYAnchor().constraintEqualToAnchor(&safe.centerYAnchor()));
-    } else {
-        rules.push(stack.topAnchor().constraintEqualToAnchor_constant(&safe.topAnchor(), 24.0));
-    }
-    if let Place::Fill = place {
-        rules.push(stack.bottomAnchor().constraintEqualToAnchor_constant(&safe.bottomAnchor(), -16.0));
-    }
+    rules.extend(across(&stack, view, 20.0));
     NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&rules), mtm);
+}
+
+/// From side to side with that much air, but not wider than on the largest phone held upright: held
+/// sideways it stands in the middle.
+pub fn across(part: &UIView, view: &UIView, air: f64) -> [Retained<NSLayoutConstraint>; 3] {
+    let safe = view.safeAreaLayoutGuide();
+    let wide = part.widthAnchor().constraintEqualToAnchor_constant(&safe.widthAnchor(), -2.0 * air);
+    wide.setPriority(UILayoutPriorityDefaultHigh);
+    [
+        part.centerXAnchor().constraintEqualToAnchor(&safe.centerXAnchor()),
+        part.widthAnchor().constraintLessThanOrEqualToConstant(420.0),
+        wide,
+    ]
+}
+
+/// Scrolls a part of a column into sight, if it is not.
+pub fn reveal(part: &UIView) {
+    let mut above = part.superview();
+    while let Some(view) = above {
+        if let Some(room) = view.downcast_ref::<UIScrollView>() {
+            room.layoutIfNeeded();
+            room.scrollRectToVisible_animated(room.convertRect_fromView(part.bounds(), Some(part)), true);
+            return;
+        }
+        above = view.superview();
+    }
 }
 
 pub fn heading(text: &str, mtm: MainThreadMarker) -> Retained<UILabel> {

@@ -1,4 +1,6 @@
 appId: io.github.shopifygav222.shell
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 - runScript: { file: do.js, env: { DO: "fresh" } }
 - tapOn: "Video"
@@ -12,6 +14,7 @@ appId: io.github.shopifygav222.shell
 - runScript: { file: do.js, env: { DO: "picture/04-video-turned/2" } }
 - setOrientation: PORTRAIT
 - runScript: { file: do.js, env: { DO: "picture/04-video-full/2" } }
+- setOrientation: LANDSCAPE_LEFT
 # Its buttons come with a tap and hide after a while, and iOS 26.2 let one tap pass without a trace. Only
 # the button leads out, and the page itself says when it is out: without the button, "back_in_page" fails.
 - repeat:
@@ -23,4 +26,5 @@ appId: io.github.shopifygav222.shell
       - runScript: { file: do.js, env: { DO: "out_of_full_screen" } }
 - runScript: { file: do.js, env: { DO: "back_in_page" } }
 - runScript: { file: do.js, env: { DO: "picture/04-video-after" } }
+- setOrientation: PORTRAIT
 - runFlow: parts/back.yaml

@@ -66,6 +66,7 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UIImageView",
     "UIImpactFeedbackGenerator",
     "UIInterface",
+    "UIKeyboardLayoutGuide",
     "UILabel",
     "UILayoutGuide",
     "UIMenu",
@@ -86,8 +87,10 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UITextField",
     "UITextInputTraits",
     "UITextView",
+    "UITrackingLayoutGuide",
     "UIView",
     "UIViewController",
+    "UIViewControllerTransitionCoordinator",
     "UIWindow",
     "UIWindowScene",
 ] }

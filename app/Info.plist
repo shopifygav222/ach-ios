@@ -47,10 +47,12 @@
 	<!-- Dark throughout: light clock, dark keyboard, pickers and alerts -->
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
-	<!-- Starts upright. A full-screen video may turn (src/main.rs) -->
+	<!-- Turns with the phone, but not upside down: no iPhone app does -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<!-- Press and hold the icon (src/scene.rs) -->
 	<key>UIApplicationShortcutItems</key>

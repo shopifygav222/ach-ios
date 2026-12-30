@@ -20,7 +20,7 @@ use std::{
 
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_foundation::{NSHomeDirectory, NSObject, NSObjectProtocol, NSString};
-use objc2_ui_kit::{UIApplication, UIApplicationDelegate, UIInterfaceOrientationMask, UIResponder, UIWindow};
+use objc2_ui_kit::{UIApplication, UIApplicationDelegate, UIResponder};
 
 define_class!(
     #[unsafe(super(UIResponder, NSObject))]
@@ -31,17 +31,6 @@ define_class!(
     unsafe impl NSObjectProtocol for AppDelegate {}
 
     unsafe impl UIApplicationDelegate for AppDelegate {
-        /// The app starts upright (Info.plist) and its screens stay upright (`Screen`). This lets
-        /// the one thing that may turn do so: a video that iOS shows full screen.
-        #[unsafe(method(application:supportedInterfaceOrientationsForWindow:))]
-        fn orientations(
-            &self,
-            _app: &UIApplication,
-            _window: Option<&UIWindow>,
-        ) -> UIInterfaceOrientationMask {
-            UIInterfaceOrientationMask::AllButUpsideDown
-        }
-
         /// Swiped away in the app switcher while it runs. If it sleeps, nobody tells it: see `took_with_it`.
         #[unsafe(method(applicationWillTerminate:))]
         fn ends(&self, _app: &UIApplication) {

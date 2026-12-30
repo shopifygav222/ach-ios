@@ -78,6 +78,7 @@ def png(width, height):
 # ---- what the flows ask for ----
 
 mark = told = heard = tall = 0
+middle = None  # the part that was in the middle of the page when it was last scrolled
 
 
 def until(what, true, seconds=60):
@@ -119,10 +120,26 @@ def home():
     assert it["secure"] and it["dark"] and it["haptic"] and it["zoom"] == 1
 
 
-def scrolled():
+def scrolled(page="long"):
     """The page before may have told its own place last."""
-    while seen("scrolled")["scrolled"] <= 200:
+    global middle
+    while (it := seen("scrolled"))["scrolled"] <= 200 or it["page"] != f"/{page}":
         pass
+    middle = it.get("middle")
+
+
+def turned(how, page="long"):
+    """The page fills the turned screen. What was in its middle is there still."""
+    global tall
+    while (it := seen("turned"))["page"] != f"/{page}":
+        pass
+    assert (it["width"] > it["height"]) == (how == "sideways") and it["zoom"] == 1 and it["moved"] == 0
+    tall = it["height"]
+    if middle:
+        assert abs(it["middle"] - middle) <= 1, f"part {middle} was in the middle"
+        assert it["left"] == it["right"], "the page is not in the middle of the screen"
+        # Beside the camera nothing can be read. A phone with a round button has no such edge.
+        assert how == "upright" or it["left"] >= (0 if IOS == "15.5" else 50), "the page is under the camera"
 
 
 def at_top():
@@ -172,8 +189,9 @@ def out_of_full_screen():
 
 
 def back_in_page():
+    """The phone is held sideways by then."""
     it = seen("back in the page")
-    assert it["width"] < it["height"] and it["moved"] == 0 and it["zoom"] == 1
+    assert it["width"] > it["height"] and it["moved"] == 0 and it["zoom"] == 1
 
 
 def uploaded():
@@ -218,7 +236,8 @@ def forget_page():
 
 def fresh():
     """The app at its first page and the server as it should be, whatever the flow before left behind."""
-    global mark, tall
+    global mark, tall, middle
+    middle = None
     forget_page()
     site.stop()
     site.start()
@@ -248,12 +267,14 @@ def end_app(wait):
     mark, told = len(site.log), time.time()
 
 
-def same_page():
+def same_page(page="long"):
     """After iOS ended the app: the page it was at. How it got there is in what the app says."""
     said()
     it = seen("place")
-    assert it["page"] == "/long"
+    assert it["page"] == f"/{page}"
     print("   how far down the page is again:", it["scrolled"], flush=True)
+    if middle:
+        assert abs(it["middle"] - middle) <= 1, f"part {middle} was in the middle"
 
 
 def offered(name):
@@ -313,7 +334,7 @@ def change_certificate(to):
 STEPS = {
     "fresh": fresh, "wait": lambda seconds: time.sleep(float(seconds)), "same_page": same_page, "way_back": way_back,
     "offered": offered, "sheet_gone": sheet_gone,
-    "picture": picture, "home": home, "scrolled": scrolled, "at_top": at_top,
+    "picture": picture, "home": home, "scrolled": scrolled, "at_top": at_top, "turned": turned, "panic": lambda: panic(),
     "keyboard_up": keyboard_up, "keyboard_down": keyboard_down,
     "swiped": swiped, "seeked": seeked, "playing": playing, "back_in_page": back_in_page,
     "out_of_full_screen": out_of_full_screen,
@@ -469,9 +490,13 @@ def ended_and_without_webkits_part():
     assert page == "/long" and "back to the page, by its address" in how
 
 
-def panic_is_kept():
+def panic():
     launch("-panic")
     until("the app to stop", lambda: not app_runs())
+
+
+def panic_is_kept():
+    panic()
     launch()
     picture("20-after-a-panic", "3")
     print(panicked()[:600])

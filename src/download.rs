@@ -28,7 +28,7 @@ use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use crate::{
     dialog, moment,
     names::file_name,
-    screen::{ACCENT, PANEL, button, paragraph},
+    screen::{ACCENT, PANEL, across, button, paragraph},
     web::WebScreen,
 };
 
@@ -236,15 +236,10 @@ impl Downloads {
         };
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
         view.addSubview(&row);
-        let safe = view.safeAreaLayoutGuide();
-        NSLayoutConstraint::activateConstraints(
-            &NSArray::from_retained_slice(&[
-                row.leadingAnchor().constraintEqualToAnchor_constant(&safe.leadingAnchor(), 12.0),
-                row.trailingAnchor().constraintEqualToAnchor_constant(&safe.trailingAnchor(), -12.0),
-                row.topAnchor().constraintEqualToAnchor_constant(&safe.topAnchor(), 8.0),
-            ]),
-            mtm,
-        );
+        let top = view.safeAreaLayoutGuide().topAnchor();
+        let mut rules = across(&row, view, 12.0).to_vec();
+        rules.push(row.topAnchor().constraintEqualToAnchor_constant(&top, 8.0));
+        NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&rules), mtm);
         row.setAlpha(0.0);
         let shown = row.clone();
         UIView::animateWithDuration_delay_options_animations_completion(

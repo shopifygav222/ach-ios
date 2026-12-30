@@ -38,7 +38,7 @@ KEYS = {
     "UIApplicationSceneManifest": "iOS: how the app starts",
     "UILaunchScreen": "iOS: the first frame; without it the app runs letterboxed in an old size",
     "UIUserInterfaceStyle": "iOS: dark throughout",
-    "UISupportedInterfaceOrientations": "iOS: starts upright",
+    "UISupportedInterfaceOrientations": "iOS: turns with the phone, but not upside down",
     "UIApplicationShortcutItems": "iOS: the menu on the icon, \"Change server address\"",
     "CADisableMinimumFrameDurationOnPhone": "iOS: allows 120 pictures a second",
     "NSCameraUsageDescription": "iOS ends an app that opens the camera without it",

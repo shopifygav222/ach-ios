@@ -13,8 +13,9 @@ use objc2::{
     msg_send,
     rc::{Allocated, Retained, Weak},
     runtime::{AnyObject, Bool, ProtocolObject},
+    sel,
 };
-use objc2_core_foundation::{CGRect, CGSize};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
     NSArray, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSNumber, NSObject, NSObjectProtocol,
     NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLErrorClientCertificateRequired, NSURLErrorDomain,
@@ -27,6 +28,7 @@ use objc2_ui_kit::{
     UIMenuElement, UINotificationFeedbackGenerator, UINotificationFeedbackType, UIResponder, UIScrollView,
     UIScrollViewContentInsetAdjustmentBehavior, UIScrollViewDelegate, UIScrollViewIndicatorStyle, UIView,
     UIViewAnimationOptions, UIViewAutoresizing, UIViewContentMode, UIViewController,
+    UIViewControllerTransitionCoordinator, UIViewControllerTransitionCoordinatorContext,
 };
 use objc2_web_kit::{
     WKBackForwardList, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -40,7 +42,7 @@ use crate::{
     dialog::{self, Answer},
     download::Downloads,
     moment,
-    screen::{ACCENT, BACKGROUND, Place, Screen, busy, button, column, heading, paragraph},
+    screen::{ACCENT, BACKGROUND, Place, busy, button, column, heading, paragraph},
     site::Site,
 };
 
@@ -74,6 +76,13 @@ impl WebView {
 
         #[unsafe(method(setUnderPageBackgroundColor:))]
         fn set_under_page_background(&self, color: Option<&UIColor>);
+
+        /// Not documented by Apple, nor is the next: how Safari turns a page. See `turns`.
+        #[unsafe(method(_beginAnimatedResizeWithUpdates:))]
+        fn begin_turn(&self, resize: &DynBlock<dyn Fn()>);
+
+        #[unsafe(method(_endAnimatedResize))]
+        fn end_turn(&self);
 
         #[unsafe(method(setAllowsBackForwardNavigationGestures:))]
         fn set_swipe_back(&self, on: bool);
@@ -115,6 +124,8 @@ pub struct Inner {
     downloads: OnceCell<Retained<Downloads>>,
     /// Lies over the page behind the clock, see `cover_clock`.
     strip: OnceCell<Retained<UIView>>,
+    /// The phone is being turned, and the web view gets its new size in `turns`.
+    turning: Cell<bool>,
     /// Whether there is a page.
     arrived: Cell<bool>,
     /// Addresses that brought an error, or the page that asks to be paired: none to come back to.
@@ -137,7 +148,7 @@ pub struct Inner {
 }
 
 define_class!(
-    #[unsafe(super(Screen, UIViewController, UIResponder, NSObject))]
+    #[unsafe(super(UIViewController, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WebScreen"]
     #[ivars = Inner]
@@ -333,6 +344,44 @@ define_class!(
             self.cover_clock();
         }
 
+        #[unsafe(method(viewDidLayoutSubviews))]
+        fn laid_out(&self) {
+            let () = unsafe { msg_send![super(self), viewDidLayoutSubviews] };
+            self.fit();
+        }
+
+        /// The phone is turned. As in Safari the page turns as a picture, and what was in its middle is
+        /// there again when its lines are broken anew. Left to itself, WebKit keeps only the number of
+        /// points that the page is scrolled down, and those are another place then.
+        #[unsafe(method(viewWillTransitionToSize:withTransitionCoordinator:))]
+        fn turns(&self, size: CGSize, along: &ProtocolObject<dyn UIViewControllerTransitionCoordinator>) {
+            let () = unsafe {
+                msg_send![super(self), viewWillTransitionToSize: size, withTransitionCoordinator: along]
+            };
+            self.ivars().turning.set(true);
+            let (web, this) = (self.web().retain(), self.retain());
+            type Turn = NonNull<ProtocolObject<dyn UIViewControllerTransitionCoordinatorContext>>;
+            let begin = RcBlock::new(move |_: Turn| {
+                let turned = web.clone();
+                let resize = move || turned.setFrame(CGRect::new(CGPoint::ZERO, size));
+                if web.respondsToSelector(sel!(_beginAnimatedResizeWithUpdates:)) {
+                    web.begin_turn(&RcBlock::new(resize));
+                } else {
+                    resize();
+                }
+            });
+            let end = RcBlock::new(move |_: Turn| {
+                if this.web().respondsToSelector(sel!(_endAnimatedResize)) {
+                    this.web().end_turn();
+                }
+                this.ivars().turning.set(false);
+                this.fit();
+            });
+            if !along.animateAlongsideTransition_completion(Some(&begin), Some(&end)) {
+                self.ivars().turning.set(false);
+            }
+        }
+
         /// Asked for a held picture that is not in a link. Apple does not document this one.
         #[unsafe(method(_webView:contextMenuConfigurationForElement:completionHandler:))]
         fn picture_held(
@@ -403,6 +452,7 @@ impl WebScreen {
             web: OnceCell::new(),
             downloads: OnceCell::new(),
             strip: OnceCell::new(),
+            turning: Cell::new(false),
             arrived: Cell::new(false),
             bad: RefCell::default(),
             wanted: RefCell::new(None),
@@ -469,7 +519,6 @@ impl WebScreen {
         }
 
         let web = WebView::init(WebView::alloc(mtm), frame, &configuration);
-        web.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);
         web.set_navigation_delegate(Some(ProtocolObject::from_ref(self)));
         web.set_ui_delegate(Some(ProtocolObject::from_ref(self)));
         web.set_swipe_back(true);
@@ -496,6 +545,15 @@ impl WebScreen {
         // WebKit keeps its own besides, and does not hold on to ours.
         unsafe { scroll.setDelegate(Some(ProtocolObject::from_ref(self))) };
         web
+    }
+
+    /// The page is as large as the screen. When the phone is turned, `turns` sees to that.
+    fn fit(&self) {
+        let (Some(web), Some(view)) = (self.ivars().web.get(), self.view()) else { return };
+        if !self.ivars().turning.get() && web.frame() != view.bounds() {
+            web.setFrame(view.bounds());
+        }
+        self.cover_clock();
     }
 
     /// What of a scrolled page passes behind the clock is covered. At its top the page is seen whole.
@@ -814,6 +872,12 @@ impl WebScreen {
             UIActivityIndicatorViewStyle::Large,
         );
         wheel.setCenter(view.center());
+        wheel.setAutoresizingMask(
+            UIViewAutoresizing::FlexibleLeftMargin
+                | UIViewAutoresizing::FlexibleRightMargin
+                | UIViewAutoresizing::FlexibleTopMargin
+                | UIViewAutoresizing::FlexibleBottomMargin,
+        );
         wheel.setAlpha(0.0);
         wheel.setUserInteractionEnabled(false);
         wheel.startAnimating();

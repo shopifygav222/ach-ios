@@ -1,3 +1,1 @@
-The real app. The first start asks for your server's address, once. Then pair it with a code, like a browser. After that it opens straight into your apps.
-To change the address later: press and hold the app's icon.
-The icon is a honey bolt on dark now.
+The app turns with the phone now. Hold it sideways and everything turns along, and a page stays at the part you were at.

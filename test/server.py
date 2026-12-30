@@ -23,7 +23,9 @@ STYLE = """
 SCRIPT = """
   const report = (what, more) => fetch('/seen', { method: 'POST', body: JSON.stringify({ what, page: location.pathname, ...more }) });
   const size = () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, zoom: visualViewport.scale,
-    moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY });
+    moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY, ...where() });
+  let where = () => ({}); // for a page with something to say about its place
+  matchMedia('(orientation: portrait)').addEventListener('change', () => setTimeout(() => report('turned', size()), 1500));
   addEventListener('pageshow', () => report('came'));
   // The whole screen: with a second keyboard, `innerHeight` is only what the keyboard leaves of it.
   const watch = (field) => {
@@ -111,12 +113,27 @@ PICTURES = """<h1>Pictures</h1>
 <a href="/picture.png"><img src="/picture.png" alt="Picture in a link" style="width:100%;height:120px;object-fit:cover"></a>"""
 
 FIXED = """<style>body { height: 100dvh; overflow: hidden; border: 2px solid #e0b058; border-radius: 55px; }</style>
-<h1>Fixed page</h1><p>Nothing here scrolls.</p><a href="/bar">Page with a bar</a>
+<h1>Fixed page</h1><p>Nothing here scrolls.</p><a href="/bar">Page with a bar</a><a href="/text">Reading page</a>
 <script>
   let moves = 0;
   addEventListener('scroll', () => moves++);
   visualViewport.addEventListener('scroll', () => moves++);
   addEventListener('touchend', () => setTimeout(() => report('swiped', { ...size(), moves }), 800));
+</script>"""
+
+# Its lines are broken anew when the phone is turned. It says which of its parts is in the middle of the screen,
+# and how far it keeps from the sides.
+TEXT = """<h1>Reading page</h1><div id="parts"></div>
+<script>
+  for (let i = 1; i <= 60; i++) parts.insertAdjacentHTML('beforeend',
+    `<p style="margin:0;padding:8px 0">Part ${i}: ` + 'some words to fill the lines of this part, '.repeat(6) + '</p>');
+  where = () => {
+    const all = [...parts.children].map((it) => it.getBoundingClientRect());
+    return { middle: 1 + all.findIndex((it) => it.bottom >= innerHeight / 2), left: all[0].left, right: innerWidth - all[0].right };
+  };
+  let wait = 0;
+  addEventListener('scroll', () => { clearTimeout(wait); wait = setTimeout(() => report('scrolled', size()), 300); });
+  setTimeout(() => report('place', size()), 1500);
 </script>"""
 
 VIDEO = """<h1>Video</h1>
@@ -174,7 +191,7 @@ BACK = """<button onclick="history.back()" style="position:fixed;top:calc(env(sa
   width:auto;margin:0;padding:6px 14px">Way back</button>"""
 
 PAGES = {"/": HOME, "/long": LONG, "/fixed": FIXED, "/video": VIDEO, "/upload": UPLOAD, "/save": SAVE,
-         "/form": FORM, "/bar": BAR, "/pictures": PICTURES,
+         "/form": FORM, "/bar": BAR, "/text": TEXT, "/pictures": PICTURES,
          "/questions": QUESTIONS, "/slow": "<h1>Slow page</h1>"}
 
 
@@ -238,7 +255,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path in PAGES:
             if self.path == "/slow":
                 time.sleep(12)
-            return self.answer(200, page(PAGES[self.path] + (BACK if self.path != "/" else "")))
+            return self.answer(200, page(PAGES[self.path] + (BACK if self.path != "/" else ""), plain=self.path == "/text"))
         if self.path == "/picture.png":
             return self.answer(200, owner.picture, "image/png")
         if self.path == "/film.mp4":

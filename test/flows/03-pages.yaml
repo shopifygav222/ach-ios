@@ -38,7 +38,3 @@ appId: io.github.shopifygav222.shell
 - extendedWaitUntil: { notVisible: "Home", timeout: 60000 }
 - extendedWaitUntil: { visible: "Slow page", timeout: 60000 }
 - runFlow: parts/back.yaml
-# The app itself does not turn.
-- setOrientation: LANDSCAPE_LEFT
-- runScript: { file: do.js, env: { DO: "picture/03-turned/2" } }
-- setOrientation: PORTRAIT

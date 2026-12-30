@@ -31,13 +31,13 @@ addEventListener('DOMContentLoaded', () => {
   }
   document.head.prepend(style);
 
-  // iOS tells the first page only after its first frame how much room the clock and the home bar
-  // take. The app shows the page when it has settled, so that nobody sees it jump.
+  // iOS tells the first page only after its first frame how much room the clock takes, or the camera
+  // when the phone is held sideways. The app shows the page when it has settled, so that nobody sees it jump.
   const probe = document.createElement('div');
-  probe.style.cssText = 'position: fixed; visibility: hidden; padding-top: env(safe-area-inset-top)';
+  probe.style.cssText = 'position: fixed; visibility: hidden; padding: env(safe-area-inset-top) 0 0 env(safe-area-inset-left)';
   document.documentElement.append(probe);
   const look = (tries) => requestAnimationFrame(() => {
-    if (tries && !parseFloat(getComputedStyle(probe).paddingTop)) return look(tries - 1);
+    if (tries && !probe.offsetWidth && !probe.offsetHeight) return look(tries - 1);
     probe.remove();
     webkit.messageHandlers.ready.postMessage(0);
   });

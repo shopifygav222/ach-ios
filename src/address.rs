@@ -22,7 +22,7 @@ use objc2_ui_kit::{
 };
 
 use crate::{
-    screen::{ACCENT, PANEL, Place, Screen, TEXT, action, busy, button, column, heading, paragraph},
+    screen::{ACCENT, PANEL, Place, TEXT, action, busy, button, column, empty, heading, paragraph, reveal},
     site::Site,
 };
 
@@ -43,8 +43,8 @@ pub fn screen(
     now: Option<&Site>,
     done: impl Fn(Site) + 'static,
     mtm: MainThreadMarker,
-) -> (Retained<Screen>, Retained<UITextField>) {
-    let (screen, view) = Screen::new(mtm);
+) -> (Retained<UIViewController>, Retained<UITextField>) {
+    let (screen, view) = empty(mtm);
 
     let field = UITextField::new(mtm);
     field.setText(now.map(|site| NSString::from_str(site.as_str())).as_deref());
@@ -155,10 +155,11 @@ pub fn change(over: &UIViewController, now: &Site, done: impl Fn(Site) + 'static
 fn say(label: &UILabel, text: &str) {
     label.setText(Some(&NSString::from_str(text)));
     label.setHidden(false);
+    reveal(label);
 }
 
 /// Whether somebody still looks at this screen: not after "Cancel", nor while it goes away.
-fn is_open(screen: &Weak<Screen>) -> bool {
+fn is_open(screen: &Weak<UIViewController>) -> bool {
     screen.load().is_some_and(|screen| {
         let leaving = screen.navigationController().is_some_and(|sheet| sheet.isBeingDismissed());
         !leaving && screen.view().is_some_and(|view| view.window().is_some())
@@ -170,7 +171,7 @@ fn try_it(
     site: &Site,
     button: &UIButton,
     trouble: &Retained<UILabel>,
-    screen: Weak<Screen>,
+    screen: Weak<UIViewController>,
     done: Rc<impl Fn(Site) + 'static>,
 ) {
     let Some(url) = NSURL::URLWithString(&NSString::from_str(site.as_str())) else {
