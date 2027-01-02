@@ -13,7 +13,7 @@ onFlowComplete:
 # There is no clock now, and nothing left of the strip behind it.
 - runScript: { file: do.js, env: { DO: "picture/14-long" } }
 - tapOn: "Write something"
-- runScript: { file: do.js, env: { DO: "keyboard_up/sideways" } }
+- runScript: { file: do.js, env: { DO: "keyboard_up" } }
 - runScript: { file: do.js, env: { DO: "picture/14-keyboard" } }
 # Turned while somebody writes: the field stays in sight.
 - setOrientation: PORTRAIT

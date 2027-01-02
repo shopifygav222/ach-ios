@@ -149,8 +149,8 @@ def at_top():
 
 
 def in_sight(it):
-    """Held sideways, some phones count from the top of what the keyboard leaves free, some do not."""
-    assert any(start <= it["top"] and it["end"] <= start + it["free"] for start in (0, it["moved"])), "the field is out of sight"
+    """Places are counted from the top of what the keyboard leaves free."""
+    assert 0 <= it["top"] and it["end"] <= it["free"], "the field is out of sight"
 
 
 def turned_while_writing(how):
@@ -169,15 +169,11 @@ def like_new():
     heard = 0
 
 
-def keyboard_up(how="upright"):
+def keyboard_up():
     it = seen("keyboard up")
     assert it["zoom"] == 1, "the page was enlarged"
     assert it["free"] < tall - 150, "the page does not know about the keyboard"
-    if how == "sideways":
-        return in_sight(it)
-    # With a second keyboard the page's own height is what is free, and places are counted from there.
-    start = it["moved"] if it["height"] > it["free"] else 0
-    assert start <= it["top"] and it["end"] <= start + it["free"], "the field is out of sight"
+    in_sight(it)
 
 
 def keyboard_down():

@@ -14,8 +14,9 @@ executionOrder:
     - 09-offline
     - 10-page-lost
     - 11-ended-in-background
-    - 12-another-address
     - 14-turned
     - 16-turned-reading
     - 17-turned-other
+    # From here on the phone knows another server, should the app be opened without naming one.
+    - 12-another-address
     - 15-turned-start
