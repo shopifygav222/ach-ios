@@ -286,14 +286,15 @@ def end_app(wait):
     mark, told = len(site.log), time.time()
 
 
-def same_page(page="long"):
-    """After iOS ended the app: the page it was at. How it got there is in what the app says."""
+def same_page(page="long", parts="1"):
+    """After iOS ended the app: the page it was at. How it got there is in what the app says. Is the phone held
+    the other way by then, the lines are broken anew, and WebKit finds the place only nearly."""
     said()
     it = seen("place")
     assert it["page"] == f"/{page}"
     print("   how far down the page is again:", it["scrolled"], flush=True)
     if middle:
-        assert abs(it["middle"] - middle) <= 1, f"part {middle} was in the middle"
+        assert abs(it["middle"] - middle) <= int(parts), f"part {middle} was in the middle"
 
 
 def offered(name):

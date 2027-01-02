@@ -23,11 +23,11 @@ onFlowComplete:
 - runScript: { file: do.js, env: { DO: "end_app/3" } }
 - setOrientation: LANDSCAPE_LEFT
 - launchApp: { stopApp: false }
-- runScript: { file: do.js, env: { DO: "same_page/text" } }
+- runScript: { file: do.js, env: { DO: "same_page/text/3" } }
 - runScript: { file: do.js, env: { DO: "picture/16-opened-sideways" } }
 - pressKey: Home
 - runScript: { file: do.js, env: { DO: "end_app/3" } }
 - setOrientation: PORTRAIT
 - launchApp: { stopApp: false }
-- runScript: { file: do.js, env: { DO: "same_page/text" } }
+- runScript: { file: do.js, env: { DO: "same_page/text/3" } }
 - runScript: { file: do.js, env: { DO: "picture/16-opened-upright" } }
