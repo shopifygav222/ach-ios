@@ -31,7 +31,7 @@ define_class!(
     unsafe impl NSObjectProtocol for AppDelegate {}
 
     unsafe impl UIApplicationDelegate for AppDelegate {
-        /// Swiped away in the app switcher while it runs. If it sleeps, nobody tells it: see `took_with_it`.
+        /// Swiped away in the app switcher. iOS does not always tell: see `took_with_it`.
         #[unsafe(method(applicationWillTerminate:))]
         fn ends(&self, _app: &UIApplication) {
             moment("the app is told that it ends");

@@ -496,15 +496,16 @@ def starts_that_go_wrong():
 
 
 def ended_and_without_webkits_part():
+    """And as if iOS gave the app a new window, which 26.2 does now and then: iOS still has its pictures."""
     fresh()
     note = app_folder() / "Library/page.plist"
     run("xcrun", "simctl", "launch", udid, "com.apple.Preferences")
     until("the app to leave its note", note.exists)
-    end_app(1)
+    end_app(3)
     kept = plistlib.loads(note.read_bytes())
     print("   the note:", {name: len(part) if name == "state" else part for name, part in kept.items()}, flush=True)
     kept.pop("state", None)
-    note.write_bytes(plistlib.dumps(kept | {"address": "https://localhost:8443/long"}))
+    note.write_bytes(plistlib.dumps(kept | {"window": "another", "address": "https://localhost:8443/long"}))
     launch(*TO_THE_SERVER)
     page, how = seen("open")["page"], said()
     assert page == "/long" and "back to the page, by its address" in how
@@ -553,29 +554,36 @@ def swipe_goes_back():
     stop(film)
 
 
-def swiped_away(sleeping):
+def swiped_away(how):
     """Then the app starts at its first page."""
     global mark, told
     fresh()
     long_page()
-    if sleeping:
+    if how != "running":
         finger.button("Home")
+    if how == "sleeping":
         time.sleep(40)
+    if how == "ended":
+        end_app(5)
     said()
-    name = f"24-{'sleeping' if sleeping else 'running'}"
+    name = f"24-{how}"
+    pictures = app_folder() / "Library/SplashBoard/Snapshots"
+    # Is the app ended already, nothing else shows that its card is gone.
+    there = lambda: any(pictures.glob("sceneID:*/*.ktx")) if how == "ended" else app_runs()
+    assert there()
     for go in range(6):  # another app may be in the middle, and iOS 15.5 goes to the home screen first
         if go % 2 == 0:
             finger.button("App Switcher")
             picture(f"{name}-switcher-{go}", "3")
         finger.swipe_up()
         time.sleep(2)
-        if not app_runs():
+        if not there():
             break
     picture(f"{name}-gone", "1")
     said()
-    if IOS == "15.5" and app_runs():
+    if IOS == "15.5" and there():
         return print("   NOT SHOWN: the app switcher did not come, or the finger did nothing in it", flush=True)
-    assert not app_runs(), "the app is still there"
+    assert not there(), "the app is still there"
     mark, told = len(site.log), time.time()
     launch(*TO_THE_SERVER)
     time.sleep(6)
@@ -587,11 +595,15 @@ def swiped_away(sleeping):
 
 
 def swiped_away_while_it_runs():
-    swiped_away(sleeping=False)
+    swiped_away("running")
 
 
 def swiped_away_while_it_sleeps():
-    swiped_away(sleeping=True)
+    swiped_away("sleeping")
+
+
+def swiped_away_after_ios_ended_it():
+    swiped_away("ended")
 
 
 def well(part):
@@ -669,7 +681,7 @@ try:
     good = all([well(part) for part in parts]) and good
     if IOS != "27.2":  # Xcode 27 has no window that a mouse could use
         finger = mouse.Mouse(udid)
-        parts = [swiped_away_while_it_runs, swiped_away_while_it_sleeps] + [swipe_goes_back] * (IOS == "15.5")
+        parts = [swiped_away_while_it_runs, swiped_away_while_it_sleeps, swiped_away_after_ios_ended_it] + [swipe_goes_back] * (IOS == "15.5")
         good = all([well(part) for part in parts]) and good
 finally:
     for folder in pathlib.Path("/Library/Logs/DiagnosticReports"), pathlib.Path.home() / "Library/Logs/DiagnosticReports":

@@ -117,21 +117,31 @@ pub fn forget() {
     let _ = fs::remove_file(library(NOTE));
 }
 
-/// What was noted when the app went away, if iOS ended it since. If it was swiped away while it slept,
-/// iOS gives it a new window, and the note is for the old one. (`didDiscardSceneSessions` is no help: it
-/// also comes after iOS ended the app itself.)
+/// What was noted when the app went away, if iOS ended it since. If it was swiped away, iOS gives it a new
+/// window, and the note is for the old one. But so does 26.2 when it ended the app itself while the phone
+/// was held sideways, and the phone is upright again: then its pictures of the app are still there.
+/// (`didDiscardSceneSessions` is no help: it comes in both cases.)
 fn took_with_it(session: &UISceneSession) -> Option<Retained<Note>> {
     let note = NSURL::from_file_path(library(NOTE)).and_then(|file| unsafe {
         NSMutableDictionary::<NSString, AnyObject>::dictionaryWithContentsOfURL(&file)
     });
     forget(); // for one start only: if that one fails, the next begins anew
     let there = note.is_some();
-    let note = note.filter(|note| {
-        let window = note.objectForKey(ns_string!("window"));
-        window.is_some_and(|window| window.downcast_ref() == Some(&*session.persistentIdentifier()))
-    });
-    moment(&format!("a note is there: {there}, for this window: {}", note.is_some()));
-    note.map(Retained::into_super)
+    let same = note.as_ref().and_then(|note| note.objectForKey(ns_string!("window")));
+    let same = same.is_some_and(|window| window.downcast_ref() == Some(&*session.persistentIdentifier()));
+    let pictures = in_app_switcher();
+    moment(&format!("a note is there: {there}, for this window: {same}, iOS has pictures: {pictures}"));
+    note.filter(|_| same || pictures).map(Retained::into_super)
+}
+
+/// When the app goes away, iOS puts pictures of its window for the app switcher into the app's own folder.
+/// It deletes them when the app is swiped away. Nothing promises that: if they are ever elsewhere, the
+/// window alone decides.
+fn in_app_switcher() -> bool {
+    let files = |folder| fs::read_dir(folder).into_iter().flatten().flatten();
+    files(library("SplashBoard/Snapshots"))
+        .filter(|window| window.file_name().to_string_lossy().starts_with("sceneID:"))
+        .any(|window| files(window.path()).any(|picture| picture.path().is_file()))
 }
 
 /// The server's page, or before all else the question where that is.
