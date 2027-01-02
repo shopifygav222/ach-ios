@@ -1,0 +1,30 @@
+# The app's own things, sideways: a question, a download, the screen for a server that is down.
+appId: io.github.shopifygav222.shell
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runScript: { file: do.js, env: { DO: "fresh" } }
+- tapOn: "Questions"
+- tapOn: "Let me type"
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "picture/17-question/2" } }
+- tapOn: "Cancel"
+- setOrientation: PORTRAIT
+- runFlow: parts/back.yaml
+# The bar of a download turns along.
+- tapOn: "Saving"
+- tapOn: "Save big file"
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "picture/17-download/2" } }
+- tapOn: "Cancel"
+- assertNotVisible: "Downloading"
+- setOrientation: PORTRAIT
+- runFlow: parts/back.yaml
+- runScript: { file: do.js, env: { DO: "server_off" } }
+- tapOn: "Fixed page"
+- extendedWaitUntil: { visible: "The server does not answer", timeout: 60000 }
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "picture/17-offline/2" } }
+- tapOn: "Go back"
+- extendedWaitUntil: { notVisible: "The server does not answer", timeout: 60000 }
+- runScript: { file: do.js, env: { DO: "picture/17-home" } }

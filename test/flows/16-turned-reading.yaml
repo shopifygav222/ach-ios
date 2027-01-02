@@ -1,0 +1,33 @@
+# A page that knows nothing of edges, with lines that are broken anew when the phone is turned.
+appId: io.github.shopifygav222.shell
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runScript: { file: do.js, env: { DO: "fresh" } }
+- tapOn: "Fixed page"
+- tapOn: "Reading page"
+- extendedWaitUntil: { visible: "Part 1:.*", timeout: 60000 }
+- swipe: { start: "50%,70%", end: "50%,20%" }
+- runScript: { file: do.js, env: { DO: "scrolled/text" } }
+- runScript: { file: do.js, env: { DO: "picture/16-reading-before" } }
+- setOrientation: LANDSCAPE_LEFT
+- runScript: { file: do.js, env: { DO: "turned/sideways/text" } }
+- runScript: { file: do.js, env: { DO: "picture/16-reading" } }
+- setOrientation: LANDSCAPE_RIGHT
+- runScript: { file: do.js, env: { DO: "picture/16-reading-other-side/2" } }
+- setOrientation: PORTRAIT
+- runScript: { file: do.js, env: { DO: "turned/upright/text" } }
+- runScript: { file: do.js, env: { DO: "picture/16-reading-upright" } }
+# iOS ends the app while it is away, and the phone is held the other way when it opens again.
+- pressKey: Home
+- runScript: { file: do.js, env: { DO: "end_app/3" } }
+- setOrientation: LANDSCAPE_LEFT
+- launchApp: { stopApp: false }
+- runScript: { file: do.js, env: { DO: "same_page/text" } }
+- runScript: { file: do.js, env: { DO: "picture/16-opened-sideways" } }
+- pressKey: Home
+- runScript: { file: do.js, env: { DO: "end_app/3" } }
+- setOrientation: PORTRAIT
+- launchApp: { stopApp: false }
+- runScript: { file: do.js, env: { DO: "same_page/text" } }
+- runScript: { file: do.js, env: { DO: "picture/16-opened-upright" } }

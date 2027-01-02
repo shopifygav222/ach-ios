@@ -25,7 +25,7 @@ SCRIPT = """
   const size = () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, zoom: visualViewport.scale,
     moved: visualViewport.offsetTop, free: visualViewport.height, scrolled: scrollY, ...where() });
   let where = () => ({}); // for a page with something to say about its place
-  matchMedia('(orientation: portrait)').addEventListener('change', () => setTimeout(() => report('turned', size()), 1500));
+  matchMedia('(orientation: portrait)').addEventListener('change', () => setTimeout(() => report('turned', size()), 2500));
   addEventListener('pageshow', () => report('came'));
   // The whole screen: with a second keyboard, `innerHeight` is only what the keyboard leaves of it.
   const watch = (field) => {
@@ -38,7 +38,7 @@ SCRIPT = """
         const whole = window.orientation % 180 ? screen.width : screen.height;
         const there = visualViewport.height < whole - 150;
         if (there !== up && performance.now() - began < 8000) return setTimeout(look, 50);
-        setTimeout(() => report(what, more()), 700);
+        setTimeout(() => report(what, more()), 1500); // when everything has come to rest
       })();
     };
     field.addEventListener('focus', () => tell('keyboard up', true));

@@ -520,8 +520,10 @@ def panic():
 
 def panic_is_kept():
     panic()
+    said()
     launch()
-    picture("20-after-a-panic", "3")
+    until("the app's window", lambda: "its window is there" in said())
+    picture("20-after-a-panic", "2")
     print(panicked()[:600])
     assert "asked to" in panicked()
     (app_folder() / "Library/crash.txt").unlink()

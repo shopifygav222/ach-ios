@@ -16,4 +16,6 @@ executionOrder:
     - 11-ended-in-background
     - 12-another-address
     - 14-turned
+    - 16-turned-reading
+    - 17-turned-other
     - 15-turned-start

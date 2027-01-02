@@ -580,10 +580,18 @@ impl WebScreen {
         web
     }
 
-    /// Brings the field that somebody writes in, if there is one, into sight above the keyboard. WebKit does
-    /// it when it is asked for what to type with.
+    /// Brings the field that somebody writes in, if there is one, into sight above the keyboard: what WebKit
+    /// does itself when a field is tapped. Apple does not document it.
     fn show_field(&self) {
-        self.web().inputView();
+        // The bar over the keyboard, with "Done", is there only for a field.
+        if self.web().inputAccessoryView().is_none() {
+            return;
+        }
+        for part in self.web().scroll_view().subviews().to_vec() {
+            if part.isFirstResponder() && part.respondsToSelector(sel!(_zoomToRevealFocusedElement)) {
+                let () = unsafe { msg_send![&part, _zoomToRevealFocusedElement] };
+            }
+        }
     }
 
     /// The page is as large as the screen. When the phone is turned, `turns` sees to that.

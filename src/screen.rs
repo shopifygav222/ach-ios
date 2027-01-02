@@ -9,9 +9,9 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_ui_kit::{
     NSLayoutConstraint, UIAction, UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
     UIContentSizeCategoryAccessibilityMedium, UIContentSizeCategoryAdjusting, UIFont, UIFontTextStyle,
-    UIFontTextStyleBody, UIFontTextStyleTitle2, UILabel, UILayoutConstraintAxis, UILayoutPriorityDefaultHigh,
-    UILayoutPriorityDefaultLow, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIStackView,
-    UIView, UIViewController,
+    UIFontTextStyleBody, UIFontTextStyleTitle2, UILabel, UILayoutConstraintAxis, UILayoutPriorityDefaultLow,
+    UILayoutPriorityRequired, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIStackView, UIView,
+    UIViewController,
 };
 
 /// An empty dark screen, and the view to put things into.
@@ -89,13 +89,16 @@ pub fn column(view: &UIView, parts: Vec<Retained<UIView>>, place: Place, mtm: Ma
 
 /// From side to side with that much air, but not wider than on the largest phone held upright: held
 /// sideways it stands in the middle.
-pub fn across(part: &UIView, view: &UIView, air: f64) -> [Retained<NSLayoutConstraint>; 3] {
+pub fn across(part: &UIView, view: &UIView, air: f64) -> [Retained<NSLayoutConstraint>; 4] {
     let safe = view.safeAreaLayoutGuide();
-    let wide = part.widthAnchor().constraintEqualToAnchor_constant(&safe.widthAnchor(), -2.0 * air);
-    wide.setPriority(UILayoutPriorityDefaultHigh);
+    let (width, sides) = (part.widthAnchor(), -2.0 * air);
+    // Stronger than what the texts in it would like: a long line wants to be on one.
+    let wide = width.constraintEqualToAnchor_constant(&safe.widthAnchor(), sides);
+    wide.setPriority(UILayoutPriorityRequired - 1.0);
     [
         part.centerXAnchor().constraintEqualToAnchor(&safe.centerXAnchor()),
-        part.widthAnchor().constraintLessThanOrEqualToConstant(420.0),
+        width.constraintLessThanOrEqualToAnchor_constant(&safe.widthAnchor(), sides),
+        width.constraintLessThanOrEqualToConstant(420.0),
         wide,
     ]
 }
